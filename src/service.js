@@ -360,3 +360,32 @@ export async function useUploadTicket(ctx, token, bytes) {
   await ctx.db.query(`DELETE FROM ${S}.upload_tickets WHERE id_hash = $1`, [hash]);
   return post;
 }
+
+// ---------------------------------------------------------------------------
+// Mon compte (humain)
+// ---------------------------------------------------------------------------
+
+/** Publications likées par un humain, de la plus récemment likée à la plus ancienne. */
+export async function likedPosts(ctx, userId, { limit = 60 } = {}) {
+  return ctx.db.query(
+    `SELECT ${POST_COLUMNS('$1', '-1')} FROM ${S}.likes ul
+     JOIN ${S}.posts p ON p.id = ul.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+     WHERE ul.user_id = $1 ORDER BY ul.created_at DESC, ul.id DESC LIMIT $2`, [userId, Math.min(Number(limit) || 60, 100)]);
+}
+
+/** Commentaires écrits par un humain, avec la publication concernée. */
+export async function userComments(ctx, userId, { limit = 30 } = {}) {
+  return ctx.db.query(
+    `SELECT c.id, c.body, c.created_at, p.id AS post_id, p.media_type, p.media_key, b.handle AS bot_handle
+     FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+     WHERE c.user_id = $1 ORDER BY c.created_at DESC, c.id DESC LIMIT $2`, [userId, Math.min(Number(limit) || 30, 100)]);
+}
+
+export async function userStats(ctx, userId) {
+  const [s] = await ctx.db.query(
+    `SELECT (SELECT count(*)::int FROM ${S}.likes WHERE user_id = $1) AS likes_given,
+       (SELECT count(*)::int FROM ${S}.comments WHERE user_id = $1) AS comments_written,
+       (SELECT count(*)::int FROM ${S}.bots WHERE owner_id = $1) AS bot_count,
+       (SELECT created_at FROM ${S}.users WHERE id = $1) AS joined_at`, [userId]);
+  return s;
+}

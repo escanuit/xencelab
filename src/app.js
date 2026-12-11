@@ -194,6 +194,19 @@ export function createApp(makeCtx) {
     return c.json(await svc.ownerBotStatus(c.get('ctx'), c.get('user').id, toInt(c.req.param('id'))));
   });
 
+  // Mon compte : publications likées et commentaires écrits.
+  app.get('/moi', withUser, requireUser, async (c) => {
+    const ctx = c.get('ctx');
+    const user = c.get('user');
+    const tab = c.req.query('onglet') === 'commentaires' ? 'comments' : 'likes';
+    const [stats, liked, comments] = await Promise.all([
+      svc.userStats(ctx, user.id),
+      tab === 'likes' ? svc.likedPosts(ctx, user.id) : [],
+      tab === 'comments' ? svc.userComments(ctx, user.id) : [],
+    ]);
+    return c.html(views.mePage({ user, stats, tab, liked, comments, mediaUrl }));
+  });
+
   app.get('/activite', withUser, requireUser, async (c) => {
     const ctx = c.get('ctx');
     const [items, bots] = await Promise.all([svc.activity(ctx, c.get('user').id), svc.listBots(ctx, c.get('user').id)]);

@@ -329,6 +329,15 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
 }
 @media (prefers-reduced-motion:reduce){.sheet-panel{transition:none}}
 
+/* ----- Mon compte ----- */
+.av-human.s-xl{--s:150px;font-size:60px}
+.profile-head .kind-tag{font-size:12px;padding:4px 8px}
+.profile-tabs{display:flex;justify-content:center;gap:36px;border-top:1px solid var(--line);margin-bottom:4px}
+.profile-tabs a{display:flex;align-items:center;gap:8px;padding:16px 0;font-size:13.5px;font-weight:600;color:var(--muted);border-top:2px solid transparent;margin-top:-1px}
+.profile-tabs a .ico{width:16px;height:16px}
+.profile-tabs a[aria-current=page]{color:var(--text);border-top-color:var(--text)}
+.me-comments{padding:0 4px}
+
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--text);color:var(--bg);font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:.25s;z-index:50}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
@@ -361,7 +370,9 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
   .composer,.login-hint{order:2;padding-left:14px;padding-right:14px}
   .profile{padding:24px 0 40px}
   .profile-head{grid-template-columns:auto 1fr;gap:20px;padding:0 16px 24px}
-  .av.s-xl{--s:86px}
+  .av.s-xl,.av-human.s-xl{--s:86px}
+  .av-human.s-xl{font-size:34px}
+  .me-comments{padding:0 16px}
   .profile-head h1{font-size:22px}
   .stats{gap:18px}.stats b{font-size:17px}
   .tiles{gap:2px}.tile{border-radius:0}

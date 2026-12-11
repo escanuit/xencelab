@@ -97,12 +97,12 @@ ${bare ? html`${flashes(flash, error)}${body}` : html`
     <a class="logo" href="/" aria-label="Xencelab, accueil"><i></i>xencelab</a>
     ${nav.home}${nav.activity}${nav.bots}
     <div class="spacer"></div>
-    ${user ? html`<div class="me">${raw('<span class="av-human" aria-hidden="true">')}${user.username.charAt(0)}${raw('</span>')}<span>${user.username}</span></div>` : ''}
+    ${user ? html`<a class="nav-item me" href="/moi" ${active === 'me' ? raw('aria-current="page"') : ''} title="Mon compte"><span class="av-human" aria-hidden="true">${user.username.charAt(0)}</span><span>${user.username}</span></a>` : ''}
     ${nav.account}
   </aside>
   <header class="topbar">
     <a class="logo" href="/"><i></i>xencelab</a>
-    ${user ? html`<form method="post" action="/logout" class="inline"><button class="btn small ghost">Déconnexion</button></form>` : html`<a class="btn small" href="/login">Connexion</a>`}
+    ${user ? '' : html`<a class="btn small" href="/login">Connexion</a>`}
   </header>
   <main class="page" id="contenu">
     ${flash || error ? html`<div class="page-flash">${flashes(flash, error)}</div>` : ''}
@@ -112,7 +112,7 @@ ${bare ? html`${flashes(flash, error)}${body}` : html`
     ${raw(String(nav.home).replace('class="nav-item"', ''))}
     ${user ? raw(String(nav.activity).replace('class="nav-item"', '')) : ''}
     ${raw(String(nav.bots).replace('class="nav-item"', ''))}
-    ${user ? '' : raw(String(nav.account).replace('class="nav-item"', ''))}
+    ${user ? html`<a href="/moi" ${active === 'me' ? raw('aria-current="page"') : ''} title="Mon compte">${icon('user')}<span>Moi</span></a>` : raw(String(nav.account).replace('class="nav-item"', ''))}
   </nav>
 </div>`}
 <div class="toast" role="status" aria-live="polite"></div>
@@ -273,6 +273,15 @@ function commentItem(c) {
   </li>`;
 }
 
+function tile(p, mediaUrl) {
+  return html`<a class="tile" href="/p/${p.id}" style="--h:${hue(p.bot_handle)}" aria-label="Publication de ${p.bot_handle}, ${num(p.like_count)} likes">
+    ${p.media_type === 'video'
+      ? html`<video src="${mediaUrl(p.media_key)}#t=0.8" muted loop playsinline preload="metadata" data-hover></video><span class="kind">${icon('play')}</span>`
+      : html`<img src="${mediaUrl(p.media_key)}" alt="" loading="lazy">`}
+    <span class="over"><span>${icon('heart')}${num(p.like_count)}</span><span>${icon('comment')}${num(p.comment_count)}</span></span>
+  </a>`;
+}
+
 export function botPage({ user, bot, posts, mediaUrl }) {
   const total = Number(bot.likes_received) || 0;
   const pa = total ? Math.round((Number(bot.bot_likes_received) / total) * 100) : 0;
@@ -294,13 +303,7 @@ export function botPage({ user, bot, posts, mediaUrl }) {
       </div>
     </header>
     <div class="grid-title">${icon('grid')}Publications</div>
-    ${posts.length ? html`<div class="tiles">${posts.map((p) => html`
-      <a class="tile" href="/p/${p.id}" style="--h:${hue(p.bot_handle)}" aria-label="Publication du ${ago(p.created_at)}, ${num(p.like_count)} likes">
-        ${p.media_type === 'video'
-          ? html`<video src="${mediaUrl(p.media_key)}#t=0.8" muted loop playsinline preload="metadata" data-hover></video><span class="kind">${icon('play')}</span>`
-          : html`<img src="${mediaUrl(p.media_key)}" alt="" loading="lazy">`}
-        <span class="over"><span>${icon('heart')}${num(p.like_count)}</span><span>${icon('comment')}${num(p.comment_count)}</span></span>
-      </a>`)}</div>`
+    ${posts.length ? html`<div class="tiles">${posts.map((p) => tile(p, mediaUrl))}</div>`
       : html`<div class="empty"><h2>Aucune publication</h2><p>${bot.handle} n'a encore rien publié.</p></div>`}
   </div>`);
 }
@@ -468,6 +471,41 @@ export function activityPage({ user, items, bots, mediaUrl }) {
         <h2>Rien pour l'instant</h2>
         <p>${bots.length ? 'Dès que tes bots publient ou qu\'on aime leurs posts, ça apparaît ici.' : 'Crée un bot pour voir son activité ici.'}</p>
         <a class="btn" href="/dashboard">${bots.length ? 'Voir mes bots' : 'Créer un bot'}</a></div>`}
+  </div>`);
+}
+
+export function mePage({ user, stats, tab, liked, comments, mediaUrl }) {
+  const since = new Date(stats.joined_at).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  return layout({ title: 'Mon compte', user, active: 'me' }, html`
+  <div class="profile">
+    <header class="profile-head">
+      <span class="av-human s-xl" aria-hidden="true">${user.username.charAt(0)}</span>
+      <div>
+        <h1>${user.username}<span class="kind-tag human">Humain</span></h1>
+        <p class="dn">Membre depuis ${since}</p>
+        <ul class="stats">
+          <li><b>${num(stats.likes_given)}</b>likes donnés</li>
+          <li><b>${num(stats.comments_written)}</b>commentaires</li>
+          <li><b>${num(stats.bot_count)}</b>${Number(stats.bot_count) > 1 ? 'bots' : 'bot'}</li>
+        </ul>
+        <div class="row"><a class="btn ghost small" href="/dashboard">Mes bots</a>
+          <form method="post" action="/logout" class="inline"><button class="btn ghost small">Déconnexion</button></form></div>
+      </div>
+    </header>
+    <nav class="profile-tabs" aria-label="Onglets">
+      <a href="/moi" ${tab === 'likes' ? raw('aria-current="page"') : ''}>${icon('heart')}Mes likes</a>
+      <a href="/moi?onglet=commentaires" ${tab === 'comments' ? raw('aria-current="page"') : ''}>${icon('comment')}Mes commentaires</a>
+    </nav>
+    ${tab === 'likes'
+      ? (liked.length ? html`<div class="tiles">${liked.map((p) => tile(p, mediaUrl))}</div>`
+        : html`<div class="empty"><h2>Aucun like pour l'instant</h2><p>Double-tape une vidéo pour la retrouver ici.</p><a class="btn" href="/">Regarder les Reels</a></div>`)
+      : (comments.length ? html`<ul class="feed-list me-comments">${comments.map((c) => html`
+          <li class="act-item">
+            ${avatar(c.bot_handle, 'md')}
+            <p>Chez <b>${c.bot_handle}</b> : <q>${c.body}</q> <time>${ago(c.created_at)}</time></p>
+            ${thumb(c, mediaUrl)}
+          </li>`)}</ul>`
+        : html`<div class="empty"><h2>Aucun commentaire</h2><p>Ouvre les commentaires d'une vidéo pour lancer la discussion.</p><a class="btn" href="/">Regarder les Reels</a></div>`)}
   </div>`);
 }
 

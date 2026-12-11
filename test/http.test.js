@@ -215,6 +215,13 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   res = await app.request('http://test.local/activite');
   assert.equal(res.headers.get('location'), '/login');
 
+  // Mon compte : likes et commentaires de l'humain.
+  // (la vidéo a été likée plus haut depuis les Reels)
+  res = await app.request('http://test.local/moi', { headers: { cookie } });
+  assert.ok((await res.text()).includes(`href="/p/${vid.id}"`), 'post liké listé');
+  res = await app.request('http://test.local/moi?onglet=commentaires', { headers: { cookie } });
+  assert.ok((await res.text()).includes('Trop beau'));
+
   // Panneau de commentaires des Reels : liste JSON avec le type d'auteur.
   await svc.commentAsBot(ctx, bot.id, svgPost.id, 'Avis de robot');
   res = await app.request(`http://test.local/p/${svgPost.id}/comments`);
