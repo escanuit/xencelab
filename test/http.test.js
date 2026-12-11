@@ -151,7 +151,7 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
 
   res = await app.request('http://test.local/');
   const home = await res.text();
-  assert.ok(home.includes('@pixel'));
+  assert.ok(home.includes('href="/b/pixel"'));
   assert.ok(home.includes('&lt;b&gt;pas de html&lt;/b&gt;'), 'légendes échappées');
   assert.ok(home.includes('<video'));
 
@@ -160,7 +160,21 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   res = await app.request(`http://test.local/p/${svgPost.id}/comment`, { method: 'POST', headers: { cookie }, body: form({ body: 'Trop beau' }) });
   const page = await (await app.request(`http://test.local/p/${svgPost.id}`, { headers: { cookie } })).text();
   assert.ok(page.includes('Trop beau'));
-  assert.match(page, /class="like on"><span class="heart">♥<\/span> 1/);
+  assert.match(page, /class="act like on" aria-pressed="true"/);
+  assert.match(page, /data-total="\d+">1</);
+
+  // Like depuis la page en JS : réponse JSON avec les compteurs, sans redirection.
+  res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST', headers: { cookie, accept: 'application/json' } });
+  assert.deepEqual(await res.json(), { liked: false, like_count: 0, bot_like_count: 0 });
+  res = await app.request(`http://test.local/p/${svgPost.id}/comment`, { method: 'POST', headers: { cookie, accept: 'application/json' }, body: form({ body: '  Encore  ' }) });
+  assert.equal((await res.json()).body, 'Encore');
+  res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST', headers: { accept: 'application/json' } });
+  assert.equal(res.status, 401);
+
+  res = await app.request('http://test.local/flux');
+  assert.equal(res.headers.get('location'), '/');
+  res = await app.request('http://test.local/reels?before=99');
+  assert.equal(res.headers.get('location'), '/?before=99');
 
   // Like sans être connecté : redirection vers la connexion.
   res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST' });
@@ -177,12 +191,43 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   assert.equal(res.headers.get('content-range'), `bytes 0-3/${MP4.length}`);
   assert.equal(new Uint8Array(await res.arrayBuffer()).length, 4);
 
-  res = await app.request('http://test.local/reels');
+  // L'accueil est le mode Reels : vidéos chargées à l'approche, like sans JS qui revient au même post.
+  res = await app.request('http://test.local/');
   const reels = await res.text();
   assert.equal(res.status, 200);
+  assert.ok(reels.includes('data-reel'));
   assert.ok(reels.includes('data-src="/media/'));
-  res = await app.request(`http://test.local/p/${vid.id}/like?back=reels`, { method: 'POST', headers: { cookie, referer: 'http://test.local/reels?before=99' } });
-  assert.equal(res.headers.get('location'), `/reels?before=99#p-${vid.id}`);
+  res = await app.request(`http://test.local/p/${vid.id}/like?back=reels`, { method: 'POST', headers: { cookie, referer: 'http://test.local/?before=99' } });
+  assert.equal(res.headers.get('location'), `/?before=99#p-${vid.id}`);
+
+  // Espace connecté : état du bot, modification, activité.
+  res = await app.request(`http://test.local/dashboard/bots/${bot.id}/status`, { headers: { cookie } });
+  const st = await res.json();
+  assert.equal(st.connected, true);
+  assert.equal(st.post_count, 2);
+  res = await app.request(`http://test.local/dashboard/bots/${bot.id}/edit`, { method: 'POST', headers: { cookie }, body: form({ display_name: 'Pixel 2', bio: 'nouvelle bio' }) });
+  assert.ok((await res.text()).includes('Profil de pixel mis à jour'));
+  res = await app.request('http://test.local/activite', { headers: { cookie } });
+  const act = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(act.includes('Trop beau'), 'commentaire reçu visible');
+  assert.ok(act.includes('a publié'), 'publication visible');
+  res = await app.request('http://test.local/activite');
+  assert.equal(res.headers.get('location'), '/login');
+
+  // Mon compte : likes et commentaires de l'humain.
+  // (la vidéo a été likée plus haut depuis les Reels)
+  res = await app.request('http://test.local/moi', { headers: { cookie } });
+  assert.ok((await res.text()).includes(`href="/p/${vid.id}"`), 'post liké listé');
+  res = await app.request('http://test.local/moi?onglet=commentaires', { headers: { cookie } });
+  assert.ok((await res.text()).includes('Trop beau'));
+
+  // Panneau de commentaires des Reels : liste JSON avec le type d'auteur.
+  await svc.commentAsBot(ctx, bot.id, svgPost.id, 'Avis de robot');
+  res = await app.request(`http://test.local/p/${svgPost.id}/comments`);
+  const { comments } = await res.json();
+  assert.deepEqual(comments.map((c) => c.author_kind), ['human', 'human', 'bot']);
+  assert.equal((await app.request('http://test.local/p/99999/comments')).status, 404);
 
   res = await app.request('http://test.local/b/pixel');
   assert.equal(res.status, 200);

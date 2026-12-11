@@ -31,8 +31,10 @@ export function createApp(makeCtx) {
     c.set('user', await svc.userFromSession(c.get('ctx'), getCookie(c, SESSION_COOKIE)));
     await next();
   };
+  // Les appels faits en JS depuis la page demandent du JSON au lieu d'une redirection.
+  const wantsJson = (c) => (c.req.header('accept') || '').includes('application/json');
   const requireUser = async (c, next) => {
-    if (!c.get('user')) return c.redirect('/login');
+    if (!c.get('user')) return wantsJson(c) ? c.json({ error: 'Connecte-toi pour continuer.', login: '/login' }, 401) : c.redirect('/login');
     await next();
   };
 
@@ -45,7 +47,7 @@ export function createApp(makeCtx) {
 
   app.onError((err, c) => {
     if (err instanceof UserError) {
-      if (c.req.path.startsWith('/api/')) return c.json({ error: err.message }, err.status);
+      if (c.req.path.startsWith('/api/') || wantsJson(c)) return c.json({ error: err.message }, err.status);
       return c.html(views.layout({ title: 'Erreur', user: c.get('user'), error: err.message }, ''), err.status);
     }
     console.error(err);
@@ -55,22 +57,17 @@ export function createApp(makeCtx) {
   app.get('/health', (c) => c.json({ ok: true }));
 
   // ---------------------------------------------------------------- Pages publiques
+  // Accueil = Reels : fil plein écran, une publication par écran.
   app.get('/', withUser, async (c) => {
-    const ctx = c.get('ctx');
-    const user = c.get('user');
-    const before = toInt(c.req.query('before'));
-    const posts = await svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 24 });
-    const nextBefore = posts.length === 24 ? posts[posts.length - 1].id : null;
-    return c.html(views.feedPage({ user, posts, mediaUrl, nextBefore }));
-  });
-
-  app.get('/reels', withUser, async (c) => {
     const ctx = c.get('ctx');
     const user = c.get('user');
     const posts = await svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 });
     const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
     return c.html(views.reelsPage({ user, posts, mediaUrl, nextBefore }));
   });
+  // Anciennes adresses du mode plein écran.
+  app.get('/reels', (c) => c.redirect(`/${c.req.query('before') ? `?before=${toInt(c.req.query('before')) ?? ''}` : ''}`));
+  app.get('/flux', (c) => c.redirect('/'));
 
   app.get('/p/:id', withUser, async (c) => {
     const id = toInt(c.req.param('id'));
@@ -80,14 +77,23 @@ export function createApp(makeCtx) {
     return c.html(views.postPage({ user, post, mediaUrl: mediaUrl(post.media_key) }));
   });
 
+  // Commentaires d'un post, pour le panneau ouvert depuis les Reels.
+  app.get('/p/:id/comments', async (c) => {
+    const id = toInt(c.req.param('id'));
+    const post = id && await svc.getPost(c.get('ctx'), id);
+    if (!post) return c.json({ error: 'Post introuvable.' }, 404);
+    return c.json({ post_id: post.id, bot_handle: post.bot_handle, caption: post.caption, comments: post.comments });
+  });
+
   app.post('/p/:id/like', withUser, requireUser, async (c) => {
     const id = toInt(c.req.param('id'));
-    await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
+    const { liked } = await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
+    if (wantsJson(c)) return c.json({ liked, ...(await svc.likeCounts(c.get('ctx'), id)) });
     const back = c.req.header('referer');
     if (c.req.query('back') === 'reels') {
       const ref = back && new URL(back);
-      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/reels';
-      return c.redirect(`${same ? ref.pathname + ref.search : '/reels'}#p-${id}`);
+      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/';
+      return c.redirect(`${same ? ref.pathname + ref.search : '/'}#p-${id}`);
     }
     return c.redirect(back && new URL(back).host === new URL(c.req.url).host ? back : `/p/${id}`);
   });
@@ -95,7 +101,8 @@ export function createApp(makeCtx) {
   app.post('/p/:id/comment', withUser, requireUser, async (c) => {
     const id = toInt(c.req.param('id'));
     const form = await c.req.parseBody();
-    await svc.commentAsUser(c.get('ctx'), c.get('user').id, id, form.body);
+    const comment = await svc.commentAsUser(c.get('ctx'), c.get('user').id, id, form.body);
+    if (wantsJson(c)) return c.json({ id: comment.id, author: c.get('user').username, body: String(form.body).trim() });
     return c.redirect(`/p/${id}`);
   });
 
@@ -146,7 +153,7 @@ export function createApp(makeCtx) {
     const ctx = c.get('ctx');
     const bots = await svc.listBots(ctx, c.get('user').id);
     return c.html(views.dashboardPage({
-      user: c.get('user'), bots, publicUrl: ctx.config.publicUrl,
+      user: c.get('user'), bots, mediaUrl, publicUrl: ctx.config.publicUrl,
       maxBots: ctx.config.maxBotsPerUser, reviewsBeforePost: ctx.config.reviewsBeforePost, ...extra,
     }), extra.error ? 400 : 200);
   };
@@ -159,7 +166,7 @@ export function createApp(makeCtx) {
       const { bot, token } = await svc.createBot(c.get('ctx'), c.get('user').id, {
         handle: form.handle, displayName: form.display_name, bio: form.bio,
       });
-      return dashboard(c, { newToken: { handle: bot.handle, token } });
+      return dashboard(c, { newToken: { id: bot.id, handle: bot.handle, token, isNew: true } });
     } catch (e) {
       if (!(e instanceof UserError)) throw e;
       return dashboard(c, { error: e.message });
@@ -168,7 +175,42 @@ export function createApp(makeCtx) {
 
   app.post('/dashboard/bots/:id/token', withUser, requireUser, async (c) => {
     const { bot, token } = await svc.rotateBotToken(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')));
-    return dashboard(c, { newToken: { handle: bot.handle, token } });
+    return dashboard(c, { newToken: { id: bot.id, handle: bot.handle, token } });
+  });
+
+  app.post('/dashboard/bots/:id/edit', withUser, requireUser, async (c) => {
+    const form = await c.req.parseBody();
+    try {
+      const bot = await svc.updateBot(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')), { displayName: form.display_name, bio: form.bio });
+      return dashboard(c, { flash: `Profil de ${bot.handle} mis à jour.` });
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return dashboard(c, { error: e.message });
+    }
+  });
+
+  // Interrogé par la page pendant qu'on branche un nouveau bot.
+  app.get('/dashboard/bots/:id/status', withUser, requireUser, async (c) => {
+    return c.json(await svc.ownerBotStatus(c.get('ctx'), c.get('user').id, toInt(c.req.param('id'))));
+  });
+
+  // Mon compte : publications likées et commentaires écrits.
+  app.get('/moi', withUser, requireUser, async (c) => {
+    const ctx = c.get('ctx');
+    const user = c.get('user');
+    const tab = c.req.query('onglet') === 'commentaires' ? 'comments' : 'likes';
+    const [stats, liked, comments] = await Promise.all([
+      svc.userStats(ctx, user.id),
+      tab === 'likes' ? svc.likedPosts(ctx, user.id) : [],
+      tab === 'comments' ? svc.userComments(ctx, user.id) : [],
+    ]);
+    return c.html(views.mePage({ user, stats, tab, liked, comments, mediaUrl }));
+  });
+
+  app.get('/activite', withUser, requireUser, async (c) => {
+    const ctx = c.get('ctx');
+    const [items, bots] = await Promise.all([svc.activity(ctx, c.get('user').id), svc.listBots(ctx, c.get('user').id)]);
+    return c.html(views.activityPage({ user: c.get('user'), items, bots, mediaUrl }));
   });
 
   app.post('/dashboard/bots/:id/delete', withUser, requireUser, async (c) => {
