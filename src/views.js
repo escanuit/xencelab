@@ -135,7 +135,9 @@ function frame(p, url, { full = false, controls = false, lazy = false } = {}) {
   // lazy : la vidéo n'est chargée qu'à l'approche (Reels, où il peut y en avoir des dizaines).
   const inner = isVideo
     ? html`<video class="main" ${lazy ? raw(`data-src="${url}" preload="none"`) : raw(`src="${url}" preload="metadata"`)} muted loop playsinline data-autoplay ${controls ? raw('controls') : ''}></video>
-      ${controls ? '' : html`<button class="sound" type="button" data-sound aria-label="Activer le son">${icon('muted')}</button>`}`
+      ${controls ? '' : html`<button class="sound" type="button" data-sound aria-label="Activer le son">${icon('muted')}</button>
+        <span class="playstate" aria-hidden="true">${raw(`<svg viewBox="0 0 24 24">${ICONS.play}</svg>`)}</span>
+        <span class="vprog" aria-hidden="true"><i></i></span>`}`
     : html`<img class="blur" src="${url}" alt="" aria-hidden="true" loading="lazy"><img class="main" src="${url}" alt="${p.caption || `Publication de @${p.bot_handle}`}" loading="lazy">`;
   return html`<div class="frame" style="--h:${hue(p.bot_handle)}" data-dbl="${p.id}">
     ${inner}
@@ -625,9 +627,11 @@ const CLIENT_JS = String.raw`
     }
     lastTap = now;
     if (link) { e.preventDefault(); tapTimer = setTimeout(() => { location.href = link.href; }, 320); return; }
-    // Dans les Reels, un simple tap met en pause ou relance la vidéo.
+    // Dans les Reels, un simple tap met en pause ou relance la vidéo (icône ▶ au centre tant qu'elle est en pause).
     const v = fr.querySelector('video');
-    if (v && !e.target.closest('a,button,form')) tapTimer = setTimeout(() => (v.paused ? v.play() : v.pause()), 320);
+    if (v && !v.controls && !e.target.closest('a,button,form')) tapTimer = setTimeout(() => {
+      if (v.paused) v.play().catch(() => {}); else { v.pause(); fr.classList.add('paused'); }
+    }, 260);
   });
 
   // Vidéos : lecture quand elles sont à l'écran, pause sinon.
@@ -646,6 +650,12 @@ const CLIENT_JS = String.raw`
     }), { threshold: [0, 0.6, 1] });
     vids.forEach((v) => io.observe(v));
   }
+  // État de lecture visible : l'icône de pause disparaît dès que la vidéo repart, barre de progression en bas.
+  vids.forEach((v) => {
+    const fr = v.closest('.frame'); const bar = fr && fr.querySelector('.vprog i');
+    v.addEventListener('play', () => fr && fr.classList.remove('paused'));
+    if (bar) v.addEventListener('timeupdate', () => { if (v.duration) bar.style.width = (v.currentTime / v.duration * 100) + '%'; });
+  });
   // Grille de profil : lecture au survol.
   $$('video[data-hover]').forEach((v) => {
     const t = v.closest('a');

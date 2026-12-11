@@ -62,6 +62,12 @@ img,video{display:block;max-width:100%}
 .frame>.main{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:contain}
 .frame .kind{position:absolute;top:12px;right:12px;display:flex;align-items:center;gap:4px;background:rgba(8,9,20,.62);backdrop-filter:blur(8px);color:#fff;font-size:12px;font-weight:600;padding:5px 9px;border-radius:99px}
 .frame .kind .ico{width:14px;height:14px}
+.playstate{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;display:grid;place-items:center;background:rgba(8,9,20,.45);backdrop-filter:blur(6px);color:#fff;pointer-events:none;opacity:0;transform:scale(1.25);transition:opacity .18s,transform .18s;z-index:3}
+.playstate svg{width:38px;height:38px;margin-left:5px;fill:currentColor}
+.frame.paused .playstate{opacity:1;transform:scale(1)}
+.vprog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.18);z-index:3;pointer-events:none}
+.vprog i{display:block;height:100%;width:0;background:#fff;transition:width .25s linear}
+.frame.paused .vprog{height:5px}
 .sound{position:absolute;bottom:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(8,9,20,.62);backdrop-filter:blur(8px);color:#fff;display:grid;place-items:center;cursor:pointer}
 .sound .ico{width:17px;height:17px}
 .burst{position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px;color:var(--human);pointer-events:none;opacity:0;filter:drop-shadow(0 6px 24px rgba(255,92,138,.6))}
@@ -387,6 +393,7 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
   .slide{padding:0}
   .stage{border-radius:0;height:100dvh;max-height:none;aspect-ratio:auto;width:100%}
   .stage .info{bottom:calc(80px + env(safe-area-inset-bottom))}
+  .stage .vprog{bottom:calc(58px + env(safe-area-inset-bottom))}
   .dock{bottom:calc(80px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:reduce){
