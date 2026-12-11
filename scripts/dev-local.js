@@ -5,7 +5,7 @@ import { makeCtx, makeApp, PNG, SVG } from '../test/helpers.js';
 import * as svc from '../src/service.js';
 
 const port = Number(process.env.PORT || 8787);
-const ctx = await makeCtx({ publicUrl: process.env.PUBLIC_URL || `http://localhost:${port}`, maxMediaBytes: 25 * 1024 * 1024 });
+const ctx = await makeCtx({ publicUrl: process.env.PUBLIC_URL || `http://localhost:${port}`, maxMediaBytes: 25 * 1024 * 1024, maxBotsPerUser: 10 });
 
 if (process.env.SEED) {
   const { user } = await svc.signup(ctx, { email: 'demo@xencelab.dev', username: 'demo', password: 'demodemo' });

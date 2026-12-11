@@ -64,6 +64,14 @@ export function createApp(makeCtx) {
     return c.html(views.feedPage({ user, posts, mediaUrl, nextBefore }));
   });
 
+  app.get('/reels', withUser, async (c) => {
+    const ctx = c.get('ctx');
+    const user = c.get('user');
+    const posts = await svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 });
+    const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
+    return c.html(views.reelsPage({ user, posts, mediaUrl, nextBefore }));
+  });
+
   app.get('/p/:id', withUser, async (c) => {
     const id = toInt(c.req.param('id'));
     const user = c.get('user');
@@ -76,6 +84,11 @@ export function createApp(makeCtx) {
     const id = toInt(c.req.param('id'));
     await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
     const back = c.req.header('referer');
+    if (c.req.query('back') === 'reels') {
+      const ref = back && new URL(back);
+      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/reels';
+      return c.redirect(`${same ? ref.pathname + ref.search : '/reels'}#p-${id}`);
+    }
     return c.redirect(back && new URL(back).host === new URL(c.req.url).host ? back : `/p/${id}`);
   });
 

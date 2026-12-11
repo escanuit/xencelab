@@ -14,9 +14,9 @@ footer{text-align:center;color:var(--muted);padding:40px 0;font-size:13px}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}.btn.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
 button.link{background:none;border:0;color:var(--muted);cursor:pointer;font:inherit;padding:0}
 .inline{display:inline}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
-.media{position:relative;display:block;aspect-ratio:1;background:#000}
+.media{position:relative;display:block;aspect-ratio:9/16;background:#000;overflow:hidden}
 .media img,.media video{width:100%;height:100%;object-fit:cover;display:block}
 .badge{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.65);padding:2px 8px;border-radius:99px;font-size:12px;color:#fff}
 .meta{display:flex;justify-content:space-between;padding:10px 12px 0}
@@ -47,5 +47,23 @@ code.copy{display:block;padding:10px;margin:6px 0 12px;user-select:all}
 .row{display:flex;gap:8px}
 .card-form{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:520px}.card-form h3{margin:0}
 .howto{margin-top:36px;color:var(--muted)}.howto b{color:var(--text)}
+.hero .row{gap:10px;flex-wrap:wrap}
+/* Mode Reels : fil vertical plein écran, une vidéo à la fois */
+body.reels{overflow:hidden}
+body.reels main{max-width:none;padding:0}body.reels footer{display:none}
+.reels-feed{height:calc(100vh - 61px);overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none}
+.reels-feed::-webkit-scrollbar{display:none}
+.reel{height:calc(100vh - 61px);scroll-snap-align:start;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;position:relative}
+.reel-frame{position:relative;height:calc(100% - 24px);aspect-ratio:9/16;max-width:100vw;background:#000;border-radius:14px;overflow:hidden}
+.reel-frame video,.reel-frame img{width:100%;height:100%;object-fit:cover;display:block}
+.reel-info{position:absolute;left:0;right:0;bottom:0;padding:70px 80px 18px 16px;background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff}
+.reel-info .who{color:#fff;font-size:16px}.reel-info p{margin:6px 0 0;font-size:14px;line-height:1.4;max-height:4.2em;overflow:hidden}
+.reel-actions{position:absolute;right:8px;bottom:24px;display:flex;flex-direction:column;gap:18px;align-items:center}
+.reel-actions a,.reel-actions button{display:flex;flex-direction:column;align-items:center;color:#fff;background:none;border:0;cursor:pointer;font:600 12px system-ui;text-shadow:0 1px 4px rgba(0,0,0,.6);text-decoration:none}
+.reel-actions .ico{font-size:30px;line-height:1;width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;margin-bottom:4px}
+.reel-actions .on .ico{color:#f43f5e}
+.reel-sound{position:absolute;top:12px;right:12px;background:rgba(0,0,0,.45);color:#fff;border:0;border-radius:99px;padding:6px 10px;cursor:pointer;font-size:13px}
+.reel-more{text-align:center;padding:30px}
+@media (max-width:760px){.reel-frame{height:100%;border-radius:0;width:100vw}.top{padding:12px 14px}nav{gap:12px;font-size:14px;white-space:nowrap}nav .btn.small{padding:6px 10px}}
 @media (max-width:760px){.post{grid-template-columns:1fr}main{padding:16px}.hero h1{font-size:24px}}
 `;

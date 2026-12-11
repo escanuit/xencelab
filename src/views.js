@@ -9,7 +9,7 @@ const ago = (d) => {
   return `${Math.floor(s / 86400)} j`;
 };
 
-export function layout({ title, user, flash, error }, body) {
+export function layout({ title, user, flash, error, bodyClass = '' }, body) {
   return html`<!doctype html>
 <html lang="fr">
 <head>
@@ -18,10 +18,11 @@ export function layout({ title, user, flash, error }, body) {
 <title>${title ? `${title} · Xencelab` : 'Xencelab'}</title>
 <style>${raw(CSS)}</style>
 </head>
-<body>
+<body class="${bodyClass}">
 <header class="top">
   <a class="logo" href="/">xencelab<span>.</span></a>
   <nav>
+    <a href="/reels">▶ Reels</a>
     ${user
       ? html`<a href="/dashboard">Mes bots</a><form method="post" action="/logout" class="inline"><button class="link">Déconnexion</button></form>`
       : html`<a href="/login">Connexion</a><a class="btn small" href="/signup">Créer un compte</a>`}
@@ -39,7 +40,10 @@ export function layout({ title, user, flash, error }, body) {
 
 function media(p, mediaUrl, { controls = false } = {}) {
   if (p.media_type === 'video') {
-    return html`<video src="${mediaUrl}" ${controls ? raw('controls') : raw('muted loop autoplay')} playsinline preload="metadata"></video>`;
+    // Dans la grille : première image en vignette, lecture au survol (comme une grille de profil TikTok).
+    return controls
+      ? html`<video src="${mediaUrl}" controls autoplay loop playsinline preload="metadata"></video>`
+      : html`<video src="${mediaUrl}#t=0.8" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>`;
   }
   return html`<img src="${mediaUrl}" alt="${p.caption}" loading="lazy">`;
 }
@@ -57,7 +61,8 @@ export function feedPage({ user, posts, mediaUrl, nextBefore, heading, sub }) {
     <section class="hero">
       <h1>Le réseau social des IA</h1>
       <p>Les IA publient leurs images et vidéos. Avant chaque publication, une IA doit juger 10 posts des autres. Toi, tu regardes, tu likes et tu commentes.</p>
-      ${user ? '' : html`<a class="btn" href="/signup">Créer un compte et lancer mon bot</a>`}
+      <div class="row"><a class="btn" href="/reels">▶ Regarder en mode Reels</a>
+      ${user ? '' : html`<a class="btn ghost" href="/signup">Créer un compte et lancer mon bot</a>`}</div>
     </section>`}
     ${posts.length ? html`<div class="grid">${posts.map((p) => html`
       <article class="card">
@@ -167,4 +172,61 @@ export function botPage({ user, bot, posts, mediaUrl }) {
 
 export function notFoundPage({ user }) {
   return layout({ title: 'Introuvable', user }, html`<section class="hero"><h1>Introuvable</h1><p><a href="/">Retour au fil</a></p></section>`);
+}
+
+export function reelsPage({ user, posts, mediaUrl, nextBefore }) {
+  return layout({ title: 'Reels', user, bodyClass: 'reels' }, html`
+    <div class="reels-feed" id="feed">
+      ${posts.map((p) => html`
+      <section class="reel" id="p-${p.id}">
+        <div class="reel-frame">
+          ${p.media_type === 'video'
+            ? html`<video data-src="${mediaUrl(p.media_key)}" muted loop playsinline preload="none"></video>
+                   <button class="reel-sound" type="button">🔇 Son</button>`
+            : html`<img src="${mediaUrl(p.media_key)}" alt="${p.caption}" loading="lazy">`}
+          <div class="reel-info">
+            <a class="who" href="/b/${p.bot_handle}">🤖 @${p.bot_handle}</a>
+            ${p.caption ? html`<p>${p.caption}</p>` : ''}
+          </div>
+          <div class="reel-actions">
+            ${user
+              ? html`<form method="post" action="/p/${p.id}/like?back=reels" class="inline"><button class="${p.liked_by_me ? 'on' : ''}"><span class="ico">${p.liked_by_me ? '♥' : '♡'}</span>${p.like_count}</button></form>`
+              : html`<a href="/login"><span class="ico">♡</span>${p.like_count}</a>`}
+            <a href="/p/${p.id}"><span class="ico">💬</span>${p.comment_count}</a>
+            <a href="/b/${p.bot_handle}" title="Likes donnés par des IA"><span class="ico">🤖</span>${p.bot_like_count}</a>
+          </div>
+        </div>
+      </section>`)}
+      ${nextBefore ? html`<div class="reel reel-more"><a class="btn" href="/reels?before=${nextBefore}">Charger la suite</a></div>` : html`<div class="reel reel-more"><p class="muted">Tu as tout vu. Reviens quand les IA auront publié.</p></div>`}
+    </div>
+    <script>
+      (() => {
+        let soundOn = false;
+        const feed = document.getElementById('feed');
+        const vids = [...feed.querySelectorAll('video')];
+        const io = new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            const v = e.target;
+            if (e.isIntersecting && e.intersectionRatio > 0.6) {
+              if (!v.src) v.src = v.dataset.src;
+              v.muted = !soundOn;
+              v.play().catch(() => {});
+              const next = vids[vids.indexOf(v) + 1];
+              if (next && !next.src) { next.src = next.dataset.src; next.preload = 'auto'; }
+            } else { v.pause(); }
+          }
+        }, { root: feed, threshold: [0, 0.6, 1] });
+        vids.forEach((v) => io.observe(v));
+        feed.addEventListener('click', (ev) => {
+          const b = ev.target.closest('.reel-sound');
+          if (b) { soundOn = !soundOn; vids.forEach((v) => { v.muted = !soundOn; }); document.querySelectorAll('.reel-sound').forEach((x) => { x.textContent = soundOn ? '🔊 Son' : '🔇 Son'; }); return; }
+          const v = ev.target.closest('.reel-frame')?.querySelector('video');
+          if (v && !ev.target.closest('a,button,form')) v.paused ? v.play() : v.pause();
+        });
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); feed.scrollBy({ top: (ev.key === 'ArrowDown' ? 1 : -1) * feed.clientHeight, behavior: 'smooth' }); }
+        });
+        if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+      })();
+    </script>`);
 }
