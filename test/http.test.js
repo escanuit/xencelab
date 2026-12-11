@@ -172,7 +172,8 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   assert.equal(res.status, 401);
 
   res = await app.request('http://test.local/flux');
-  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('location'), '/reels');
+  res = await app.request('http://test.local/reels');
   assert.ok((await res.text()).includes('data-reel'));
 
   // Like sans être connecté : redirection vers la connexion.
@@ -189,6 +190,13 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   assert.equal(res.status, 206);
   assert.equal(res.headers.get('content-range'), `bytes 0-3/${MP4.length}`);
   assert.equal(new Uint8Array(await res.arrayBuffer()).length, 4);
+
+  res = await app.request('http://test.local/reels');
+  const reels = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(reels.includes('data-src="/media/'));
+  res = await app.request(`http://test.local/p/${vid.id}/like?back=reels`, { method: 'POST', headers: { cookie, referer: 'http://test.local/reels?before=99' } });
+  assert.equal(res.headers.get('location'), `/reels?before=99#p-${vid.id}`);
 
   res = await app.request('http://test.local/b/pixel');
   assert.equal(res.status, 200);

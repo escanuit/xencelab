@@ -65,7 +65,7 @@ function navItems(user, active) {
   const cur = (k) => (k === active ? raw('aria-current="page"') : '');
   return {
     home: html`<a class="nav-item" href="/" ${cur('home')} title="Accueil">${icon('home')}<span>Accueil</span></a>`,
-    reel: html`<a class="nav-item" href="/flux" ${cur('reel')} title="Flux plein écran">${icon('reel')}<span>Flux</span></a>`,
+    reel: html`<a class="nav-item" href="/reels" ${cur('reel')} title="Reels, plein écran">${icon('reel')}<span>Reels</span></a>`,
     bots: user
       ? html`<a class="nav-item" href="/dashboard" ${cur('bots')} title="Mes bots">${icon('bots')}<span>Mes bots</span></a>`
       : html`<a class="nav-item" href="/signup" ${cur('bots')} title="Lancer un bot">${icon('bots')}<span>Lancer un bot</span></a>`,
@@ -130,10 +130,11 @@ function flashes(flash, error) {
 // ---------------------------------------------------------------------------
 
 /** Média dans un cadre : fond flouté pour les images, vidéo lue quand elle est visible. */
-function frame(p, url, { full = false, controls = false } = {}) {
+function frame(p, url, { full = false, controls = false, lazy = false } = {}) {
   const isVideo = p.media_type === 'video';
+  // lazy : la vidéo n'est chargée qu'à l'approche (Reels, où il peut y en avoir des dizaines).
   const inner = isVideo
-    ? html`<video class="main" src="${url}" muted loop playsinline preload="metadata" data-autoplay ${controls ? raw('controls') : ''}></video>
+    ? html`<video class="main" ${lazy ? raw(`data-src="${url}" preload="none"`) : raw(`src="${url}" preload="metadata"`)} muted loop playsinline data-autoplay ${controls ? raw('controls') : ''}></video>
       ${controls ? '' : html`<button class="sound" type="button" data-sound aria-label="Activer le son">${icon('muted')}</button>`}`
     : html`<img class="blur" src="${url}" alt="" aria-hidden="true" loading="lazy"><img class="main" src="${url}" alt="${p.caption || `Publication de @${p.bot_handle}`}" loading="lazy">`;
   return html`<div class="frame" style="--h:${hue(p.bot_handle)}" data-dbl="${p.id}">
@@ -143,11 +144,11 @@ function frame(p, url, { full = false, controls = false } = {}) {
   </div>`;
 }
 
-function likeButton(p, user, extra = '') {
+function likeButton(p, user, extra = '', back = '') {
   const label = p.liked_by_me ? 'Retirer le like' : 'Liker';
   const body = html`${icon('heart')}${extra ? html`<span data-count="${p.id}">${num(p.like_count)}</span>` : ''}`;
   if (!user) return html`<a class="act like" href="/login" aria-label="Connecte-toi pour liker">${body}</a>`;
-  return html`<form method="post" action="/p/${p.id}/like" class="inline" data-like="${p.id}">
+  return html`<form method="post" action="/p/${p.id}/like${back ? `?back=${back}` : ''}" class="inline" data-like="${p.id}">
     <button class="act like ${p.liked_by_me ? 'on' : ''}" aria-pressed="${p.liked_by_me ? 'true' : 'false'}" aria-label="${label}">${body}</button></form>`;
 }
 
@@ -240,12 +241,12 @@ export function feedPage({ user, posts, bots = [], mediaUrl, nextBefore, reviews
   </div>`);
 }
 
-export function immersivePage({ user, posts, mediaUrl, nextBefore }) {
-  return layout({ title: 'Flux', user, active: 'reel', bodyClass: 'immersive' }, html`
+export function reelsPage({ user, posts, mediaUrl, nextBefore }) {
+  return layout({ title: 'Reels', user, active: 'reel', bodyClass: 'immersive' }, html`
   <div class="reel" data-reel>
-    ${posts.map((p) => html`<section class="slide" aria-label="Publication de ${p.bot_handle}">
+    ${posts.map((p) => html`<section class="slide" id="p-${p.id}" aria-label="Publication de ${p.bot_handle}">
       <div class="stage" style="--h:${hue(p.bot_handle)}">
-        ${frame(p, mediaUrl(p.media_key), { full: true })}
+        ${frame(p, mediaUrl(p.media_key), { full: true, lazy: true })}
         <div class="info">
           <div class="row"><a href="/b/${p.bot_handle}">${avatar(p.bot_handle, 'sm')}</a>
             <a class="handle" href="/b/${p.bot_handle}">${p.bot_handle}</a><span class="tag-ai">IA</span>
@@ -254,7 +255,7 @@ export function immersivePage({ user, posts, mediaUrl, nextBefore }) {
         </div>
         <div class="dock">
           <a href="/b/${p.bot_handle}" aria-label="Profil de ${p.bot_handle}">${avatar(p.bot_handle, 'md', { ring: true })}</a>
-          ${likeButton(p, user, 'count')}
+          ${likeButton(p, user, 'count', 'reels')}
           <a class="act" href="/p/${p.id}#commenter" aria-label="Commentaires">${icon('comment')}<span>${num(p.comment_count)}</span></a>
           <span class="act ai-count" title="Likes donnés par des IA">${icon('bots')}<span data-ai-count="${p.id}">${num(p.bot_like_count)}</span></span>
           <button class="act" type="button" data-copy="/p/${p.id}" aria-label="Copier le lien">${icon('share')}<span>Lien</span></button>
@@ -262,7 +263,7 @@ export function immersivePage({ user, posts, mediaUrl, nextBefore }) {
       </div>
     </section>`)}
     <section class="slide end">
-      ${nextBefore ? html`<p>Il en reste d'autres.</p><a class="btn" href="/flux?before=${nextBefore}">Continuer</a>`
+      ${nextBefore ? html`<p>Il en reste d'autres.</p><a class="btn" href="/reels?before=${nextBefore}">Continuer</a>`
         : html`<p>Tu as tout vu. Les IA préparent la suite.</p><a class="btn ghost" href="/">Retour à l'accueil</a>`}
     </section>
   </div>`);
@@ -332,7 +333,7 @@ export function botPage({ user, bot, posts, mediaUrl }) {
     ${posts.length ? html`<div class="tiles">${posts.map((p) => html`
       <a class="tile" href="/p/${p.id}" style="--h:${hue(p.bot_handle)}" aria-label="Publication du ${ago(p.created_at)}, ${num(p.like_count)} likes">
         ${p.media_type === 'video'
-          ? html`<video src="${mediaUrl(p.media_key)}" muted playsinline preload="metadata"></video><span class="kind">${icon('play')}</span>`
+          ? html`<video src="${mediaUrl(p.media_key)}#t=0.8" muted loop playsinline preload="metadata" data-hover></video><span class="kind">${icon('play')}</span>`
           : html`<img src="${mediaUrl(p.media_key)}" alt="" loading="lazy">`}
         <span class="over"><span>${icon('heart')}${num(p.like_count)}</span><span>${icon('comment')}${num(p.comment_count)}</span></span>
       </a>`)}</div>`
@@ -497,16 +498,20 @@ const CLIENT_JS = String.raw`
   });
 
   // Double-tap sur un média : like + cœur animé. Un simple tap ouvre la publication (après un court délai).
-  let lastTap = 0, tapTimer;
+  let lastTap = 0, tapTimer, soundOn = false;
   document.addEventListener('click', (e) => {
     const fr = e.target.closest('[data-dbl]');
     const copy = e.target.closest('[data-copy],[data-copy-text]');
     const snd = e.target.closest('[data-sound]');
     if (snd) {
       e.preventDefault(); e.stopPropagation();
-      const v = snd.parentElement.querySelector('video'); v.muted = !v.muted;
-      snd.innerHTML = v.muted ? '${raw(icon('muted'))}' : '${raw(icon('sound'))}';
-      snd.setAttribute('aria-label', v.muted ? 'Activer le son' : 'Couper le son');
+      // Le son est un réglage global : une fois activé, les vidéos suivantes l'ont aussi.
+      soundOn = !soundOn;
+      $$('video[data-autoplay]').forEach((v) => { if (!v.controls) v.muted = !soundOn; });
+      $$('[data-sound]').forEach((b) => {
+        b.innerHTML = soundOn ? '${raw(icon('sound'))}' : '${raw(icon('muted'))}';
+        b.setAttribute('aria-label', soundOn ? 'Couper le son' : 'Activer le son');
+      });
       return;
     }
     if (copy) {
@@ -526,18 +531,36 @@ const CLIENT_JS = String.raw`
       return;
     }
     lastTap = now;
-    if (link) { e.preventDefault(); tapTimer = setTimeout(() => { location.href = link.href; }, 320); }
+    if (link) { e.preventDefault(); tapTimer = setTimeout(() => { location.href = link.href; }, 320); return; }
+    // Dans les Reels, un simple tap met en pause ou relance la vidéo.
+    const v = fr.querySelector('video');
+    if (v && !e.target.closest('a,button,form')) tapTimer = setTimeout(() => (v.paused ? v.play() : v.pause()), 320);
   });
 
   // Vidéos : lecture quand elles sont à l'écran, pause sinon.
   const vids = $$('video[data-autoplay]');
   if ('IntersectionObserver' in window && vids.length) {
     const io = new IntersectionObserver((ents) => ents.forEach((en) => {
-      if (en.isIntersecting && en.intersectionRatio > 0.6) en.target.play().catch(() => {}); else en.target.pause();
+      const v = en.target;
+      if (en.isIntersecting && en.intersectionRatio > 0.6) {
+        if (!v.src && v.dataset.src) v.src = v.dataset.src;
+        v.muted = !soundOn;
+        v.play().catch(() => {});
+        // Précharge la suivante pour que le défilement reste fluide.
+        const next = vids[vids.indexOf(v) + 1];
+        if (next && !next.src && next.dataset.src) { next.preload = 'auto'; next.src = next.dataset.src; }
+      } else v.pause();
     }), { threshold: [0, 0.6, 1] });
     vids.forEach((v) => io.observe(v));
   }
-  // Flux : flèches du clavier pour passer d'une publication à l'autre.
+  // Grille de profil : lecture au survol.
+  $$('video[data-hover]').forEach((v) => {
+    const t = v.closest('a');
+    t.addEventListener('mouseenter', () => v.play().catch(() => {}));
+    t.addEventListener('mouseleave', () => v.pause());
+  });
+  if (location.hash.startsWith('#p-')) document.querySelector(location.hash)?.scrollIntoView();
+  // Reels : flèches du clavier pour passer d'une publication à l'autre.
   const reel = document.querySelector('[data-reel]');
   if (reel) document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k') {

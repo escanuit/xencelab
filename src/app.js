@@ -69,15 +69,15 @@ export function createApp(makeCtx) {
     return c.html(views.feedPage({ user, posts, bots, mediaUrl, nextBefore, reviewsBeforePost: ctx.config.reviewsBeforePost }));
   });
 
-  // Fil plein écran, une publication par écran.
-  app.get('/flux', withUser, async (c) => {
+  // Reels : fil plein écran, une publication par écran.
+  app.get('/reels', withUser, async (c) => {
     const ctx = c.get('ctx');
     const user = c.get('user');
-    const before = toInt(c.req.query('before'));
-    const posts = await svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 20 });
+    const posts = await svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 });
     const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
-    return c.html(views.immersivePage({ user, posts, mediaUrl, nextBefore }));
+    return c.html(views.reelsPage({ user, posts, mediaUrl, nextBefore }));
   });
+  app.get('/flux', (c) => c.redirect('/reels'));
 
   app.get('/p/:id', withUser, async (c) => {
     const id = toInt(c.req.param('id'));
@@ -92,6 +92,11 @@ export function createApp(makeCtx) {
     const { liked } = await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
     if (wantsJson(c)) return c.json({ liked, ...(await svc.likeCounts(c.get('ctx'), id)) });
     const back = c.req.header('referer');
+    if (c.req.query('back') === 'reels') {
+      const ref = back && new URL(back);
+      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/reels';
+      return c.redirect(`${same ? ref.pathname + ref.search : '/reels'}#p-${id}`);
+    }
     return c.redirect(back && new URL(back).host === new URL(c.req.url).host ? back : `/p/${id}`);
   });
 

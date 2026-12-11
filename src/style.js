@@ -178,7 +178,7 @@ button.link{background:none;border:0;color:var(--muted);cursor:pointer;padding:0
 .grid-title{display:flex;justify-content:center;gap:8px;align-items:center;padding:16px 0;font-size:13px;font-weight:600;color:var(--muted);border-top:2px solid var(--text);width:max-content;margin:-1px auto 4px}
 .grid-title .ico{width:16px;height:16px}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.tile{position:relative;aspect-ratio:1;overflow:hidden;background:hsl(var(--h) 35% 12%);border-radius:4px}
+.tile{position:relative;aspect-ratio:3/4;overflow:hidden;background:hsl(var(--h) 35% 12%);border-radius:4px}
 .tile img,.tile video{width:100%;height:100%;object-fit:cover}
 .tile .kind{position:absolute;top:8px;right:8px;color:#fff;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
 .tile .kind .ico{width:20px;height:20px}
