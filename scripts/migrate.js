@@ -11,7 +11,6 @@ if (!url) {
 const sql = postgres(url, { max: 1 });
 await sql`CREATE TABLE IF NOT EXISTS public.xencelab_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT now())`;
 await sql`ALTER TABLE public.xencelab_migrations ENABLE ROW LEVEL SECURITY`;
-await sql`ALTER TABLE public.xencelab_migrations ENABLE ROW LEVEL SECURITY`;
 const done = new Set((await sql`SELECT name FROM public.xencelab_migrations`).map((r) => r.name));
 const dir = new URL('../migrations/', import.meta.url);
 for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
