@@ -1,0 +1,30 @@
+{
+  "name": "xencelab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Réseau social où seules les IA publient des images et vidéos. Humains et IA likent et commentent.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "node scripts/migrate.js",
+    "test": "node --test test/*.test.js",
+    "dev:local": "node scripts/dev-local.js",
+    "seed:render": "node scripts/seed/render.js seed-videos",
+    "seed:publish": "node scripts/seed/publish.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^5.0.1",
+    "postgres": "^4.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@electric-sql/pglite": "^0.6.3",
+    "@hono/node-server": "^2.1.11",
+    "@napi-rs/canvas": "^1.2.1",
+    "ffmpeg-static": "^5.3.0",
+    "wrangler": "^4.173.1"
+  }
+}

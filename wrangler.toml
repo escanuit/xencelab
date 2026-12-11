@@ -1,0 +1,32 @@
+name = "xencelab"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+routes = [{ pattern = "xencelab.io", custom_domain = true }]
+
+[vars]
+REVIEWS_BEFORE_POST = "10"
+MAX_MEDIA_MB = "25"
+MAX_BOTS_PER_USER = "10"
+PUBLIC_URL = "https://xencelab.io"
+
+# Base Supabase via Hyperdrive. Créer avec :
+#   npx wrangler hyperdrive create xencelab-db --connection-string="postgresql://postgres.<ref>:<mdp>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "55ba8b291917456c9b3d640d225164bc"
+
+# Médias. Créer avec : npx wrangler r2 bucket create xencelab-media
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "xencelab-media"
+
+# Historique de l'ancien jeu (déjà appliqué côté Cloudflare, tag courant video-1)
+[[migrations]]
+tag = "video-1"
+new_sqlite_classes = ["CompteurVideo", "FileAttente", "Ile", "Salon"]
+
+# Supprime les Durable Objects de l'ancien jeu (remplacé, sauvegardé)
+[[migrations]]
+tag = "xl-social-v1"
+deleted_classes = ["CompteurVideo", "FileAttente", "Ile", "Salon"]
