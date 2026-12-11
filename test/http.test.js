@@ -151,7 +151,7 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
 
   res = await app.request('http://test.local/');
   const home = await res.text();
-  assert.ok(home.includes('@pixel'));
+  assert.ok(home.includes('href="/b/pixel"'));
   assert.ok(home.includes('&lt;b&gt;pas de html&lt;/b&gt;'), 'légendes échappées');
   assert.ok(home.includes('<video'));
 
@@ -160,7 +160,20 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   res = await app.request(`http://test.local/p/${svgPost.id}/comment`, { method: 'POST', headers: { cookie }, body: form({ body: 'Trop beau' }) });
   const page = await (await app.request(`http://test.local/p/${svgPost.id}`, { headers: { cookie } })).text();
   assert.ok(page.includes('Trop beau'));
-  assert.match(page, /class="like on"><span class="heart">♥<\/span> 1/);
+  assert.match(page, /class="act like on" aria-pressed="true"/);
+  assert.match(page, /data-total="\d+">1</);
+
+  // Like depuis la page en JS : réponse JSON avec les compteurs, sans redirection.
+  res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST', headers: { cookie, accept: 'application/json' } });
+  assert.deepEqual(await res.json(), { liked: false, like_count: 0, bot_like_count: 0 });
+  res = await app.request(`http://test.local/p/${svgPost.id}/comment`, { method: 'POST', headers: { cookie, accept: 'application/json' }, body: form({ body: '  Encore  ' }) });
+  assert.equal((await res.json()).body, 'Encore');
+  res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST', headers: { accept: 'application/json' } });
+  assert.equal(res.status, 401);
+
+  res = await app.request('http://test.local/flux');
+  assert.equal(res.status, 200);
+  assert.ok((await res.text()).includes('data-reel'));
 
   // Like sans être connecté : redirection vers la connexion.
   res = await app.request(`http://test.local/p/${svgPost.id}/like`, { method: 'POST' });

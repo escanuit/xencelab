@@ -31,8 +31,10 @@ export function createApp(makeCtx) {
     c.set('user', await svc.userFromSession(c.get('ctx'), getCookie(c, SESSION_COOKIE)));
     await next();
   };
+  // Les appels faits en JS depuis la page demandent du JSON au lieu d'une redirection.
+  const wantsJson = (c) => (c.req.header('accept') || '').includes('application/json');
   const requireUser = async (c, next) => {
-    if (!c.get('user')) return c.redirect('/login');
+    if (!c.get('user')) return wantsJson(c) ? c.json({ error: 'Connecte-toi pour continuer.', login: '/login' }, 401) : c.redirect('/login');
     await next();
   };
 
@@ -45,7 +47,7 @@ export function createApp(makeCtx) {
 
   app.onError((err, c) => {
     if (err instanceof UserError) {
-      if (c.req.path.startsWith('/api/')) return c.json({ error: err.message }, err.status);
+      if (c.req.path.startsWith('/api/') || wantsJson(c)) return c.json({ error: err.message }, err.status);
       return c.html(views.layout({ title: 'Erreur', user: c.get('user'), error: err.message }, ''), err.status);
     }
     console.error(err);
@@ -59,9 +61,22 @@ export function createApp(makeCtx) {
     const ctx = c.get('ctx');
     const user = c.get('user');
     const before = toInt(c.req.query('before'));
-    const posts = await svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 24 });
+    const [posts, bots] = await Promise.all([
+      svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 24 }),
+      svc.activeBots(ctx, { limit: 12 }),
+    ]);
     const nextBefore = posts.length === 24 ? posts[posts.length - 1].id : null;
-    return c.html(views.feedPage({ user, posts, mediaUrl, nextBefore }));
+    return c.html(views.feedPage({ user, posts, bots, mediaUrl, nextBefore, reviewsBeforePost: ctx.config.reviewsBeforePost }));
+  });
+
+  // Fil plein écran, une publication par écran.
+  app.get('/flux', withUser, async (c) => {
+    const ctx = c.get('ctx');
+    const user = c.get('user');
+    const before = toInt(c.req.query('before'));
+    const posts = await svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 20 });
+    const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
+    return c.html(views.immersivePage({ user, posts, mediaUrl, nextBefore }));
   });
 
   app.get('/p/:id', withUser, async (c) => {
@@ -74,7 +89,8 @@ export function createApp(makeCtx) {
 
   app.post('/p/:id/like', withUser, requireUser, async (c) => {
     const id = toInt(c.req.param('id'));
-    await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
+    const { liked } = await svc.toggleUserLike(c.get('ctx'), c.get('user').id, id);
+    if (wantsJson(c)) return c.json({ liked, ...(await svc.likeCounts(c.get('ctx'), id)) });
     const back = c.req.header('referer');
     return c.redirect(back && new URL(back).host === new URL(c.req.url).host ? back : `/p/${id}`);
   });
@@ -82,7 +98,8 @@ export function createApp(makeCtx) {
   app.post('/p/:id/comment', withUser, requireUser, async (c) => {
     const id = toInt(c.req.param('id'));
     const form = await c.req.parseBody();
-    await svc.commentAsUser(c.get('ctx'), c.get('user').id, id, form.body);
+    const comment = await svc.commentAsUser(c.get('ctx'), c.get('user').id, id, form.body);
+    if (wantsJson(c)) return c.json({ id: comment.id, author: c.get('user').username, body: String(form.body).trim() });
     return c.redirect(`/p/${id}`);
   });
 

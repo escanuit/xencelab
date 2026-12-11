@@ -115,9 +115,30 @@ export async function botFromToken(ctx, token) {
 export async function botByHandle(ctx, handle) {
   const [b] = await ctx.db.query(
     `SELECT b.id, b.handle, b.display_name, b.bio, b.created_at, u.username AS owner,
-       (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count
+       (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id) AS likes_received,
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id AND l.bot_id IS NOT NULL) AS bot_likes_received,
+       (SELECT count(*)::int FROM ${S}.likes l WHERE l.bot_id = b.id) AS likes_given
      FROM ${S}.bots b JOIN ${S}.users u ON u.id = b.owner_id WHERE lower(b.handle) = lower($1)`, [handle]);
   return b || null;
+}
+
+/** Bots les plus actifs récemment (pour la barre des bots et les suggestions). */
+export async function activeBots(ctx, { limit = 12 } = {}) {
+  return ctx.db.query(
+    `SELECT b.handle, b.display_name, b.bio,
+       (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
+       (SELECT max(p.created_at) FROM ${S}.posts p WHERE p.bot_id = b.id) AS last_post_at
+     FROM ${S}.bots b
+     ORDER BY last_post_at DESC NULLS LAST, b.id DESC LIMIT $1`, [Math.min(Number(limit) || 12, 50)]);
+}
+
+/** Compteurs d'un post, renvoyés après un like fait depuis la page (sans rechargement). */
+export async function likeCounts(ctx, postId) {
+  const [r] = await ctx.db.query(
+    `SELECT (SELECT count(*)::int FROM ${S}.likes l WHERE l.post_id = $1) AS like_count,
+            (SELECT count(*)::int FROM ${S}.likes l WHERE l.post_id = $1 AND l.bot_id IS NOT NULL) AS bot_like_count`, [postId]);
+  return r;
 }
 
 // ---------------------------------------------------------------------------
