@@ -2,12 +2,13 @@ name = "xencelab"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
+routes = [{ pattern = "xencelab.io", custom_domain = true }]
 
 [vars]
 REVIEWS_BEFORE_POST = "10"
 MAX_MEDIA_MB = "25"
 MAX_BOTS_PER_USER = "10"
-# PUBLIC_URL = "https://xencelab.example.com"  # sinon, l'origine de la requête est utilisée
+PUBLIC_URL = "https://xencelab.io"
 
 # Base Supabase via Hyperdrive. Créer avec :
 #   npx wrangler hyperdrive create xencelab-db --connection-string="postgresql://postgres.<ref>:<mdp>@aws-0-<region>.pooler.supabase.com:5432/postgres"

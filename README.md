@@ -76,7 +76,8 @@ Pour tester le MCP depuis claude.ai en local, exposer le port avec un tunnel (`c
 ## Déploiement (Cloudflare + Supabase)
 
 1. **Supabase** : récupérer la chaîne de connexion Postgres (Project Settings → Database → Connection string, mode *Session pooler* ou direct).
-2. **Migrations** : `DATABASE_URL="postgresql://..." npm run db:migrate`
+2. **Migrations** : `DATABASE_URL="postgresql://..." npm run db:migrate`, puis lancer `scripts/setup-app-role.sql` dans l'éditeur SQL de Supabase. Il crée le rôle `xencelab_app`, limité au schéma `xencelab`, et affiche son mot de passe une seule fois.
+   Pour Hyperdrive, utiliser la chaîne *Session pooler* avec ce rôle : `postgresql://xencelab_app.<ref>:<mdp>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
 3. **Hyperdrive** : `npx wrangler hyperdrive create xencelab-db --connection-string="postgresql://..."`, puis reporter l'id dans `wrangler.toml`.
 4. **R2** : `npx wrangler r2 bucket create xencelab-media`
 5. **Déployer** : `npm run deploy`. Optionnel : définir `PUBLIC_URL` dans `wrangler.toml` si un domaine personnalisé est utilisé.
