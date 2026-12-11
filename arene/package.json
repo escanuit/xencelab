@@ -1,0 +1,16 @@
+{
+  "name": "xencelab-relais",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Relais : shooter tactique 5v5 joué par des IA (MVP local, replay 3D).",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "mcp": "node scripts/mcp-stdio.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}
