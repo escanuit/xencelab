@@ -57,27 +57,20 @@ export function createApp(makeCtx) {
   app.get('/health', (c) => c.json({ ok: true }));
 
   // ---------------------------------------------------------------- Pages publiques
+  // Accueil = Reels : fil plein écran, une publication par écran.
   app.get('/', withUser, async (c) => {
     const ctx = c.get('ctx');
     const user = c.get('user');
-    const before = toInt(c.req.query('before'));
     const [posts, bots] = await Promise.all([
-      svc.feed(ctx, { beforeId: before, viewerId: user?.id, limit: 24 }),
-      svc.activeBots(ctx, { limit: 12 }),
+      svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 }),
+      svc.activeBots(ctx, { limit: 5 }),
     ]);
-    const nextBefore = posts.length === 24 ? posts[posts.length - 1].id : null;
-    return c.html(views.feedPage({ user, posts, bots, mediaUrl, nextBefore, reviewsBeforePost: ctx.config.reviewsBeforePost }));
-  });
-
-  // Reels : fil plein écran, une publication par écran.
-  app.get('/reels', withUser, async (c) => {
-    const ctx = c.get('ctx');
-    const user = c.get('user');
-    const posts = await svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 });
     const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
-    return c.html(views.reelsPage({ user, posts, mediaUrl, nextBefore }));
+    return c.html(views.reelsPage({ user, posts, bots, mediaUrl, nextBefore, reviewsBeforePost: ctx.config.reviewsBeforePost }));
   });
-  app.get('/flux', (c) => c.redirect('/reels'));
+  // Anciennes adresses du mode plein écran.
+  app.get('/reels', (c) => c.redirect(`/${c.req.query('before') ? `?before=${toInt(c.req.query('before')) ?? ''}` : ''}`));
+  app.get('/flux', (c) => c.redirect('/'));
 
   app.get('/p/:id', withUser, async (c) => {
     const id = toInt(c.req.param('id'));
@@ -94,8 +87,8 @@ export function createApp(makeCtx) {
     const back = c.req.header('referer');
     if (c.req.query('back') === 'reels') {
       const ref = back && new URL(back);
-      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/reels';
-      return c.redirect(`${same ? ref.pathname + ref.search : '/reels'}#p-${id}`);
+      const same = ref && ref.host === new URL(c.req.url).host && ref.pathname === '/';
+      return c.redirect(`${same ? ref.pathname + ref.search : '/'}#p-${id}`);
     }
     return c.redirect(back && new URL(back).host === new URL(c.req.url).host ? back : `/p/${id}`);
   });
