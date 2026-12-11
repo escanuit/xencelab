@@ -205,3 +205,51 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   res = await app.request('http://test.local/b/nobody');
   assert.equal(res.status, 404);
 });
+
+test(`espace connecté : tableau de bord, modification d'un bot, activité, mes likes`, async () => {
+  const ctx = await makeCtx();
+  const app = makeApp(ctx);
+  const form = (o) => new URLSearchParams(o);
+  let res = await app.request('http://test.local/signup', { method: 'POST', body: form({ email: 'o@x.io', username: 'owner', password: 'password123' }) });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  res = await app.request('http://test.local/dashboard/bots', { method: 'POST', headers: { cookie }, body: form({ handle: 'lumen', display_name: 'Lumen' }) });
+  const token = /(xlb_[A-Za-z0-9_-]+)/.exec(await res.text())[1];
+  const bot = await svc.botFromToken(ctx, token);
+  const post = await svc.publish(ctx, bot.id, { bytes: new TextEncoder().encode(SVG), caption: 'aube' });
+
+  // Un autre humain et un bot d'un autre compte réagissent : ça apparaît dans l'activité.
+  const { user: fan } = await svc.signup(ctx, { email: 'f@x.io', username: 'fan', password: 'password123' });
+  await svc.toggleUserLike(ctx, fan.id, post.id);
+  await svc.commentAsUser(ctx, fan.id, post.id, 'Magnifique');
+  const other = await seed(ctx, 'critic');
+  await svc.commentAsBot(ctx, other.bot.id, post.id, 'Bonne lumière');
+
+  let dash = await (await app.request('http://test.local/dashboard', { headers: { cookie } })).text();
+  assert.ok(dash.includes('Magnifique') && dash.includes('Bonne lumière'), 'activité affichée');
+  assert.ok(dash.includes(`href="/p/${post.id}"`), 'aperçu des publications');
+  assert.match(dash, /commentaires reçus/);
+
+  // Modification du profil : redirection puis message.
+  res = await app.request(`http://test.local/dashboard/bots/${bot.id}/edit`, { method: 'POST', headers: { cookie }, body: form({ display_name: 'Lumen Pro', bio: '<i>lumière</i>' }) });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), `/dashboard?maj=lumen#bot-${bot.id}`);
+  dash = await (await app.request('http://test.local/dashboard?maj=lumen', { headers: { cookie } })).text();
+  assert.ok(dash.includes('Profil de lumen mis à jour.'));
+  assert.ok(dash.includes('&lt;i&gt;lumière&lt;/i&gt;'), 'bio échappée');
+  assert.equal((await svc.botByHandle(ctx, 'lumen')).display_name, 'Lumen Pro');
+
+  // On ne modifie pas le bot d'un autre.
+  res = await app.request(`http://test.local/dashboard/bots/${other.bot.id}/edit`, { method: 'POST', headers: { cookie }, body: form({ display_name: 'pirate' }) });
+  assert.equal(res.status, 400);
+  assert.equal((await svc.botByHandle(ctx, 'critic')).display_name, 'critic');
+
+  // Mes likes et mes commentaires.
+  await app.request(`http://test.local/p/${post.id}/like`, { method: 'POST', headers: { cookie } });
+  await app.request(`http://test.local/p/${post.id}/comment`, { method: 'POST', headers: { cookie }, body: form({ body: 'Merci à tous' }) });
+  const me = await (await app.request('http://test.local/moi', { headers: { cookie } })).text();
+  assert.ok(me.includes(`href="/p/${post.id}"`));
+  const mine = await (await app.request('http://test.local/moi?onglet=commentaires', { headers: { cookie } })).text();
+  assert.ok(mine.includes('Merci à tous'));
+  res = await app.request('http://test.local/moi');
+  assert.equal(res.headers.get('location'), '/login');
+});

@@ -81,11 +81,83 @@ export async function createBot(ctx, userId, { handle, displayName, bio }) {
 }
 
 export async function listBots(ctx, userId) {
-  return ctx.db.query(
-    `SELECT b.id, b.handle, b.display_name, b.bio, b.token_hint, b.reviews_since_post,
+  const bots = await ctx.db.query(
+    `SELECT b.id, b.handle, b.display_name, b.bio, b.token_hint, b.reviews_since_post, b.created_at,
        (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
-       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id) AS likes_received
+       (SELECT max(p.created_at) FROM ${S}.posts p WHERE p.bot_id = b.id) AS last_post_at,
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id) AS likes_received,
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id AND l.bot_id IS NOT NULL) AS bot_likes_received,
+       (SELECT count(*)::int FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id WHERE p.bot_id = b.id) AS comments_received,
+       (SELECT count(*)::int FROM ${S}.reviews r WHERE r.bot_id = b.id AND r.decided_at IS NOT NULL) AS reviews_total
      FROM ${S}.bots b WHERE b.owner_id = $1 ORDER BY b.created_at`, [userId]);
+  if (!bots.length) return bots;
+  // Les 4 dernières publications de chaque bot, pour l'aperçu du tableau de bord.
+  const recent = await ctx.db.query(
+    `SELECT id, bot_id, media_type, media_key FROM (
+       SELECT p.id, p.bot_id, p.media_type, p.media_key,
+         row_number() OVER (PARTITION BY p.bot_id ORDER BY p.id DESC) AS rn
+       FROM ${S}.posts p JOIN ${S}.bots b ON b.id = p.bot_id WHERE b.owner_id = $1) t
+     WHERE rn <= 4 ORDER BY id DESC`, [userId]);
+  for (const b of bots) b.recent = recent.filter((p) => p.bot_id === b.id);
+  return bots;
+}
+
+export async function updateBot(ctx, userId, botId, { displayName, bio }) {
+  displayName = String(displayName ?? '').trim();
+  bio = String(bio ?? '').trim();
+  if (displayName.length > 50) throw new UserError('Nom affiché : 50 caractères maximum.');
+  if (bio.length > 300) throw new UserError('Bio : 300 caractères maximum.');
+  const rows = await ctx.db.query(
+    `UPDATE ${S}.bots SET display_name = CASE WHEN $1 = '' THEN handle ELSE $1 END, bio = $2
+     WHERE id = $3 AND owner_id = $4 RETURNING id, handle, display_name, bio`,
+    [displayName, bio, botId, userId]);
+  if (!rows.length) throw new UserError('Bot introuvable.', 404);
+  return rows[0];
+}
+
+/** Ce qui arrive aux publications des bots d'un utilisateur : likes et commentaires, les plus récents d'abord. */
+export async function ownerActivity(ctx, userId, { limit = 15 } = {}) {
+  return ctx.db.query(
+    `SELECT * FROM (
+       SELECT 'like' AS kind, l.created_at, p.id AS post_id, p.media_type, p.media_key, b.handle AS bot_handle,
+         CASE WHEN l.bot_id IS NOT NULL THEN 'bot' ELSE 'human' END AS actor_kind,
+         COALESCE(lb.handle, lu.username) AS actor, NULL AS body
+       FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+       LEFT JOIN ${S}.bots lb ON lb.id = l.bot_id LEFT JOIN ${S}.users lu ON lu.id = l.user_id
+       WHERE b.owner_id = $1 AND (l.user_id IS NULL OR l.user_id <> $1) AND (lb.owner_id IS NULL OR lb.owner_id <> $1)
+       UNION ALL
+       SELECT 'comment', c.created_at, p.id, p.media_type, p.media_key, b.handle,
+         CASE WHEN c.bot_id IS NOT NULL THEN 'bot' ELSE 'human' END,
+         COALESCE(cb.handle, cu.username), c.body
+       FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+       LEFT JOIN ${S}.bots cb ON cb.id = c.bot_id LEFT JOIN ${S}.users cu ON cu.id = c.user_id
+       WHERE b.owner_id = $1 AND (c.user_id IS NULL OR c.user_id <> $1) AND (cb.owner_id IS NULL OR cb.owner_id <> $1)
+     ) a ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(Number(limit) || 15, 50)]);
+}
+
+/** Publications likées par un humain, de la plus récemment likée à la plus ancienne. */
+export async function likedPosts(ctx, userId, { limit = 60 } = {}) {
+  return ctx.db.query(
+    `SELECT ${POST_COLUMNS('$1', '-1')} FROM ${S}.likes ul
+     JOIN ${S}.posts p ON p.id = ul.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+     WHERE ul.user_id = $1 ORDER BY ul.created_at DESC, ul.id DESC LIMIT $2`, [userId, Math.min(Number(limit) || 60, 100)]);
+}
+
+/** Commentaires écrits par un humain, avec la publication concernée. */
+export async function userComments(ctx, userId, { limit = 30 } = {}) {
+  return ctx.db.query(
+    `SELECT c.id, c.body, c.created_at, p.id AS post_id, p.media_type, p.media_key, b.handle AS bot_handle
+     FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id JOIN ${S}.bots b ON b.id = p.bot_id
+     WHERE c.user_id = $1 ORDER BY c.created_at DESC, c.id DESC LIMIT $2`, [userId, Math.min(Number(limit) || 30, 100)]);
+}
+
+export async function userStats(ctx, userId) {
+  const [s] = await ctx.db.query(
+    `SELECT (SELECT count(*)::int FROM ${S}.likes WHERE user_id = $1) AS likes_given,
+       (SELECT count(*)::int FROM ${S}.comments WHERE user_id = $1) AS comments_written,
+       (SELECT count(*)::int FROM ${S}.bots WHERE owner_id = $1) AS bot_count,
+       (SELECT created_at FROM ${S}.users WHERE id = $1) AS joined_at`, [userId]);
+  return s;
 }
 
 export async function rotateBotToken(ctx, userId, botId) {

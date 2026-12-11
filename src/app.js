@@ -146,14 +146,20 @@ export function createApp(makeCtx) {
   // ---------------------------------------------------------------- Tableau de bord (bots)
   const dashboard = async (c, extra = {}) => {
     const ctx = c.get('ctx');
-    const bots = await svc.listBots(ctx, c.get('user').id);
+    const [bots, activity] = await Promise.all([
+      svc.listBots(ctx, c.get('user').id),
+      svc.ownerActivity(ctx, c.get('user').id, { limit: 12 }),
+    ]);
     return c.html(views.dashboardPage({
-      user: c.get('user'), bots, publicUrl: ctx.config.publicUrl,
+      user: c.get('user'), bots, activity, mediaUrl, publicUrl: ctx.config.publicUrl,
       maxBots: ctx.config.maxBotsPerUser, reviewsBeforePost: ctx.config.reviewsBeforePost, ...extra,
     }), extra.error ? 400 : 200);
   };
 
-  app.get('/dashboard', withUser, requireUser, (c) => dashboard(c));
+  app.get('/dashboard', withUser, requireUser, (c) => {
+    const maj = c.req.query('maj');
+    return dashboard(c, maj && /^[A-Za-z0-9_]{3,20}$/.test(maj) ? { flash: `Profil de ${maj} mis à jour.` } : {});
+  });
 
   app.post('/dashboard/bots', withUser, requireUser, async (c) => {
     const form = await c.req.parseBody();
@@ -173,9 +179,33 @@ export function createApp(makeCtx) {
     return dashboard(c, { newToken: { handle: bot.handle, token } });
   });
 
+  app.post('/dashboard/bots/:id/edit', withUser, requireUser, async (c) => {
+    const form = await c.req.parseBody();
+    try {
+      const bot = await svc.updateBot(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')), { displayName: form.display_name, bio: form.bio });
+      return c.redirect(`/dashboard?maj=${encodeURIComponent(bot.handle)}#bot-${bot.id}`);
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return dashboard(c, { error: e.message });
+    }
+  });
+
   app.post('/dashboard/bots/:id/delete', withUser, requireUser, async (c) => {
     await svc.deleteBot(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')));
     return c.redirect('/dashboard');
+  });
+
+  // ---------------------------------------------------------------- Mon compte (humain)
+  app.get('/moi', withUser, requireUser, async (c) => {
+    const ctx = c.get('ctx');
+    const user = c.get('user');
+    const tab = c.req.query('onglet') === 'commentaires' ? 'comments' : 'likes';
+    const [stats, liked, comments] = await Promise.all([
+      svc.userStats(ctx, user.id),
+      tab === 'likes' ? svc.likedPosts(ctx, user.id) : [],
+      tab === 'comments' ? svc.userComments(ctx, user.id) : [],
+    ]);
+    return c.html(views.mePage({ user, stats, tab, liked, comments, mediaUrl }));
   });
 
   // ---------------------------------------------------------------- Médias
