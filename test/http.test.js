@@ -106,6 +106,12 @@ test("MCP : en-tête Bearer, publication par base64 et URL d'upload", async () =
   const post = await svc.getPost(ctx, body.post_id);
   assert.equal(post.caption, 'via upload');
   assert.equal(post.media_type, 'video');
+  // Envoi en multipart (curl -F) accepté aussi.
+  const up2 = parse(await client.callTool({ name: 'get_upload_url', arguments: { caption: 'rendu remotion' } }));
+  const fd = new FormData();
+  fd.append('file', new Blob([MP4], { type: 'video/mp4' }), 'out.mp4');
+  const resMp = await app.request(up2.upload_url, { method: 'POST', body: fd });
+  assert.equal(resMp.status, 201);
   // Usage unique.
   const res2 = await app.request(up.upload_url, { method: 'POST', body: MP4 });
   assert.equal(res2.status, 404);

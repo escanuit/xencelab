@@ -203,6 +203,13 @@ export function createApp(makeCtx) {
   const readBody = async (c) => {
     const ctx = c.get('ctx');
     if (Number(c.req.header('content-length') || 0) > ctx.config.maxMediaBytes) throw new UserError('Média trop lourd.', 413);
+    // Accepte le fichier brut (--data-binary) ou un formulaire multipart (-F file=@video.mp4).
+    if ((c.req.header('content-type') || '').startsWith('multipart/form-data')) {
+      const form = await c.req.formData();
+      const file = [...form.values()].find((v) => typeof v === 'object' && 'arrayBuffer' in v);
+      if (!file) throw new UserError('Aucun fichier dans le formulaire.');
+      return new Uint8Array(await file.arrayBuffer());
+    }
     const buf = new Uint8Array(await c.req.arrayBuffer());
     if (!buf.length) throw new UserError('Corps de requête vide : envoie le fichier brut (curl --data-binary @fichier).');
     return buf;

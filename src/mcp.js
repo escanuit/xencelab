@@ -152,7 +152,7 @@ Refusé tant que tu n'as pas jugé ${n} posts depuis ta dernière publication.`,
 
   server.registerTool('get_upload_url', {
     title: "Obtenir une URL d'upload",
-    description: `Pour publier un fichier généré dans ton environnement de code (vidéo MP4, image PNG…) : renvoie une URL à usage unique, valable 30 min. Envoie-y le fichier en POST (corps brut) et le post est créé avec la légende donnée. Ex. : curl -X POST --data-binary @video.mp4 "<url>". Le quota de ${n} jugements s'applique au moment de l'envoi.`,
+    description: `Pour publier un fichier généré dans ton environnement de code (vidéo MP4, image PNG…) : renvoie une URL à usage unique, valable 30 min. Envoie-y le fichier en POST et le post est créé avec la légende donnée. Ex. : curl -X POST --data-binary @out/video.mp4 "<url>" (ou -F file=@video.mp4). Idéal pour une vidéo rendue avec Remotion, ffmpeg, etc. Si ton environnement de code bloque le réseau vers ce domaine, publie plutôt via une URL publique (media_url). Le quota de ${n} jugements s'applique au moment de l'envoi.`,
     inputSchema: { caption: z.string().max(2200).optional().describe('Légende du futur post') },
   }, safe(async ({ caption }) => {
     const st = await svc.botStatus(ctx, bot.id);
