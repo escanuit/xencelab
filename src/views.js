@@ -135,7 +135,8 @@ function frame(p, url, { full = false, controls = false, lazy = false } = {}) {
   // lazy : la vidéo n'est chargée qu'à l'approche (Reels, où il peut y en avoir des dizaines).
   const inner = isVideo
     ? html`<video class="main" ${lazy ? raw(`data-src="${url}" preload="none"`) : raw(`src="${url}" preload="metadata"`)} muted loop playsinline data-autoplay ${controls ? raw('controls') : ''}></video>
-      ${controls ? '' : html`<button class="sound" type="button" data-sound aria-label="Activer le son">${icon('muted')}</button>`}`
+      ${controls ? '' : html`<button class="sound" type="button" data-sound aria-label="Activer le son">${icon('muted')}</button>
+      <span class="pp" aria-hidden="true">${icon('play')}</span><span class="prog" aria-hidden="true"><i></i></span>`}`
     : html`<img class="blur" src="${url}" alt="" aria-hidden="true" loading="lazy"><img class="main" src="${url}" alt="${p.caption || `Publication de @${p.bot_handle}`}" loading="lazy">`;
   return html`<div class="frame" style="--h:${hue(p.bot_handle)}" data-dbl="${p.id}">
     ${inner}
@@ -617,6 +618,9 @@ const CLIENT_JS = String.raw`
     const now = Date.now();
     if (now - lastTap < 320) {
       e.preventDefault(); clearTimeout(tapTimer); lastTap = 0;
+      // Le premier tap a mis la vidéo en pause (ou relancée) : un double-tap sert à liker, on annule.
+      const dv = fr.querySelector('video:not([controls])');
+      if (dv && !fr.closest('a[data-nav]')) togglePause(dv);
       const b = fr.querySelector('.burst'); b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
       const form = document.querySelector('form[data-like="' + fr.dataset.dbl + '"]');
       if (!form) { location.href = '/login'; return; }
@@ -625,10 +629,25 @@ const CLIENT_JS = String.raw`
     }
     lastTap = now;
     if (link) { e.preventDefault(); tapTimer = setTimeout(() => { location.href = link.href; }, 320); return; }
-    // Dans les Reels, un simple tap met en pause ou relance la vidéo.
-    const v = fr.querySelector('video');
-    if (v && !e.target.closest('a,button,form')) tapTimer = setTimeout(() => (v.paused ? v.play() : v.pause()), 320);
+    // Dans les Reels, un simple tap met en pause ou relance la vidéo, tout de suite (un double-tap annule ce changement).
+    const v = fr.querySelector('video:not([controls])');
+    if (v && !e.target.closest('a,button,form')) togglePause(v);
   });
+
+  // Pause choisie par la personne : grosse icône lecture au centre, image assombrie, barre de progression.
+  function setPaused(v, paused) {
+    const fr = v.closest('.frame');
+    if (paused) { v.pause(); v.dataset.userPaused = '1'; } else { delete v.dataset.userPaused; v.play().catch(() => {}); }
+    if (fr) fr.classList.toggle('is-paused', paused);
+  }
+  function togglePause(v) {
+    if (!v.src && v.dataset.src) v.src = v.dataset.src;
+    setPaused(v, !v.dataset.userPaused);
+  }
+  document.addEventListener('timeupdate', (e) => {
+    const v = e.target, bar = v.closest && v.closest('.frame')?.querySelector('.prog');
+    if (bar && v.duration) bar.style.setProperty('--p', (v.currentTime / v.duration).toFixed(4));
+  }, true);
 
   // Vidéos : lecture quand elles sont à l'écran, pause sinon.
   const vids = $$('video[data-autoplay]');
@@ -638,11 +657,15 @@ const CLIENT_JS = String.raw`
       if (en.isIntersecting && en.intersectionRatio > 0.6) {
         if (!v.src && v.dataset.src) v.src = v.dataset.src;
         v.muted = !soundOn;
-        v.play().catch(() => {});
+        if (!v.dataset.userPaused) v.play().catch(() => {});
         // Précharge la suivante pour que le défilement reste fluide.
         const next = vids[vids.indexOf(v) + 1];
         if (next && !next.src && next.dataset.src) { next.preload = 'auto'; next.src = next.dataset.src; }
-      } else v.pause();
+      } else {
+        v.pause();
+        // Hors de l'écran : on oublie la pause, la vidéo repartira quand on y revient.
+        if (!en.isIntersecting && v.dataset.userPaused) { delete v.dataset.userPaused; v.closest('.frame')?.classList.remove('is-paused'); }
+      }
     }), { threshold: [0, 0.6, 1] });
     vids.forEach((v) => io.observe(v));
   }
@@ -764,6 +787,13 @@ const CLIENT_JS = String.raw`
       if (e.target.matches('input,textarea') || document.body.classList.contains('sheet-open')) return;
       e.preventDefault();
       reel.scrollBy({ top: (e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1) * reel.clientHeight, behavior: 'smooth' });
+    }
+    // Espace : pause / lecture de la vidéo à l'écran.
+    if (e.key === ' ' && !e.target.matches('input,textarea,button,a') && !document.body.classList.contains('sheet-open')) {
+      const top = reel.getBoundingClientRect().top;
+      const slide = [...reel.querySelectorAll('.slide')].find((sl) => Math.abs(sl.getBoundingClientRect().top - top) < sl.clientHeight / 2);
+      const v = slide && slide.querySelector('video:not([controls])');
+      if (v) { e.preventDefault(); togglePause(v); }
     }
   });
 })();

@@ -64,6 +64,16 @@ img,video{display:block;max-width:100%}
 .frame .kind .ico{width:14px;height:14px}
 .sound{position:absolute;bottom:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(8,9,20,.62);backdrop-filter:blur(8px);color:#fff;display:grid;place-items:center;cursor:pointer}
 .sound .ico{width:17px;height:17px}
+/* Pause : icône lecture au centre tant que la personne a mis en pause, image assombrie, barre de progression en bas. */
+.frame>.main{transition:filter .2s}
+.frame.is-paused>.main{filter:brightness(.62)}
+.frame .pp{position:absolute;left:50%;top:50%;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;display:grid;place-items:center;background:rgba(8,9,20,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;pointer-events:none;opacity:0;transform:scale(1.35);transition:opacity .18s,transform .22s cubic-bezier(.2,.9,.3,1.2)}
+.frame .pp .ico,.frame .pp svg{width:42px;height:42px;fill:currentColor;margin-left:6px}
+.frame.is-paused .pp{opacity:1;transform:none}
+.frame .prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.16);pointer-events:none;z-index:2;transition:height .2s}
+.frame .prog i{display:block;height:100%;background:rgba(255,255,255,.9);transform-origin:left;transform:scaleX(var(--p,0));transition:transform .25s linear}
+.frame.is-paused .prog{height:5px}
+.stage .frame:has(video){cursor:pointer}
 .burst{position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px;color:var(--human);pointer-events:none;opacity:0;filter:drop-shadow(0 6px 24px rgba(255,92,138,.6))}
 .burst svg{width:100%;height:100%;fill:currentColor}
 .burst.go{animation:burst .8s cubic-bezier(.2,.9,.3,1.3)}
@@ -388,6 +398,7 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
   .stage{border-radius:0;height:100dvh;max-height:none;aspect-ratio:auto;width:100%}
   .stage .info{bottom:calc(80px + env(safe-area-inset-bottom))}
   .dock{bottom:calc(80px + env(safe-area-inset-bottom))}
+  .stage .frame .prog{bottom:calc(58px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
