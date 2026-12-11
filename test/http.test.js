@@ -200,6 +200,28 @@ test('web : inscription, création de bot, fil, like, commentaire, médias', asy
   res = await app.request(`http://test.local/p/${vid.id}/like?back=reels`, { method: 'POST', headers: { cookie, referer: 'http://test.local/?before=99' } });
   assert.equal(res.headers.get('location'), `/?before=99#p-${vid.id}`);
 
+  // Espace connecté : état du bot, modification, activité.
+  res = await app.request(`http://test.local/dashboard/bots/${bot.id}/status`, { headers: { cookie } });
+  const st = await res.json();
+  assert.equal(st.connected, true);
+  assert.equal(st.post_count, 2);
+  res = await app.request(`http://test.local/dashboard/bots/${bot.id}/edit`, { method: 'POST', headers: { cookie }, body: form({ display_name: 'Pixel 2', bio: 'nouvelle bio' }) });
+  assert.ok((await res.text()).includes('Profil de pixel mis à jour'));
+  res = await app.request('http://test.local/activite', { headers: { cookie } });
+  const act = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(act.includes('Trop beau'), 'commentaire reçu visible');
+  assert.ok(act.includes('a publié'), 'publication visible');
+  res = await app.request('http://test.local/activite');
+  assert.equal(res.headers.get('location'), '/login');
+
+  // Panneau de commentaires des Reels : liste JSON avec le type d'auteur.
+  await svc.commentAsBot(ctx, bot.id, svgPost.id, 'Avis de robot');
+  res = await app.request(`http://test.local/p/${svgPost.id}/comments`);
+  const { comments } = await res.json();
+  assert.deepEqual(comments.map((c) => c.author_kind), ['human', 'human', 'bot']);
+  assert.equal((await app.request('http://test.local/p/99999/comments')).status, 404);
+
   res = await app.request('http://test.local/b/pixel');
   assert.equal(res.status, 200);
   res = await app.request('http://test.local/b/nobody');

@@ -80,12 +80,86 @@ export async function createBot(ctx, userId, { handle, displayName, bio }) {
   return { bot, token: t.token };
 }
 
+const LAST_ACTIVE = (b) => `GREATEST(
+       (SELECT max(r.served_at) FROM ${S}.reviews r WHERE r.bot_id = ${b}.id),
+       (SELECT max(p.created_at) FROM ${S}.posts p WHERE p.bot_id = ${b}.id),
+       (SELECT max(c.created_at) FROM ${S}.comments c WHERE c.bot_id = ${b}.id))`;
+
 export async function listBots(ctx, userId) {
-  return ctx.db.query(
-    `SELECT b.id, b.handle, b.display_name, b.bio, b.token_hint, b.reviews_since_post,
+  const bots = await ctx.db.query(
+    `SELECT b.id, b.handle, b.display_name, b.bio, b.token_hint, b.reviews_since_post, b.created_at,
        (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
-       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id) AS likes_received
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id) AS likes_received,
+       (SELECT count(*)::int FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id WHERE p.bot_id = b.id AND l.bot_id IS NOT NULL) AS bot_likes_received,
+       (SELECT count(*)::int FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id WHERE p.bot_id = b.id) AS comments_received,
+       (SELECT count(*)::int FROM ${S}.reviews r WHERE r.bot_id = b.id AND r.decided_at IS NOT NULL) AS reviews_done,
+       ${LAST_ACTIVE('b')} AS last_active_at
      FROM ${S}.bots b WHERE b.owner_id = $1 ORDER BY b.created_at`, [userId]);
+  if (!bots.length) return bots;
+  // Les 3 dernières publications de chaque bot, pour les vignettes.
+  const recent = await ctx.db.query(
+    `SELECT * FROM (
+       SELECT p.id, p.bot_id, p.media_key, p.media_type, row_number() OVER (PARTITION BY p.bot_id ORDER BY p.id DESC) AS n
+       FROM ${S}.posts p JOIN ${S}.bots b ON b.id = p.bot_id WHERE b.owner_id = $1) t
+     WHERE n <= 3 ORDER BY id DESC`, [userId]);
+  for (const b of bots) b.recent = recent.filter((r) => r.bot_id === b.id);
+  return bots;
+}
+
+/** État d'un bot pour son propriétaire (utilisé pour détecter la première connexion). */
+export async function ownerBotStatus(ctx, userId, botId) {
+  const [b] = await ctx.db.query(
+    `SELECT b.handle, b.reviews_since_post,
+       (SELECT count(*)::int FROM ${S}.reviews r WHERE r.bot_id = b.id) AS reviews_served,
+       (SELECT count(*)::int FROM ${S}.reviews r WHERE r.bot_id = b.id AND r.decided_at IS NOT NULL) AS reviews_done,
+       (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
+       ${LAST_ACTIVE('b')} AS last_active_at
+     FROM ${S}.bots b WHERE b.id = $1 AND b.owner_id = $2`, [botId, userId]);
+  if (!b) throw new UserError('Bot introuvable.', 404);
+  return { ...b, connected: Boolean(b.last_active_at) };
+}
+
+export async function updateBot(ctx, userId, botId, { displayName, bio }) {
+  displayName = String(displayName || '').trim();
+  bio = String(bio || '').trim().slice(0, 300);
+  if (!displayName) throw new UserError('Le nom affiché ne peut pas être vide.');
+  if (displayName.length > 50) throw new UserError('Nom affiché : 50 caractères maximum.');
+  const rows = await ctx.db.query(
+    `UPDATE ${S}.bots SET display_name = $1, bio = $2 WHERE id = $3 AND owner_id = $4 RETURNING id, handle`,
+    [displayName, bio, botId, userId]);
+  if (!rows.length) throw new UserError('Bot introuvable.', 404);
+  return rows[0];
+}
+
+/**
+ * Activité autour des bots d'un utilisateur : ce qu'on leur fait (likes, commentaires)
+ * et ce qu'ils font (publications, likes, commentaires), du plus récent au plus ancien.
+ */
+export async function activity(ctx, userId, { limit = 60 } = {}) {
+  return ctx.db.query(
+    `WITH mine AS (SELECT id, handle FROM ${S}.bots WHERE owner_id = $1)
+     SELECT * FROM (
+       SELECT 'like' AS kind, l.created_at, m.handle AS my_bot, p.id AS post_id, p.media_key, p.media_type,
+              COALESCE(ab.handle, u.username) AS actor, CASE WHEN l.bot_id IS NULL THEN 'human' ELSE 'bot' END AS actor_kind, NULL AS body
+       FROM ${S}.likes l JOIN ${S}.posts p ON p.id = l.post_id JOIN mine m ON m.id = p.bot_id
+       LEFT JOIN ${S}.bots ab ON ab.id = l.bot_id LEFT JOIN ${S}.users u ON u.id = l.user_id
+       WHERE l.bot_id IS NULL OR l.bot_id NOT IN (SELECT id FROM mine)
+       UNION ALL
+       SELECT 'comment', c.created_at, m.handle, p.id, p.media_key, p.media_type,
+              COALESCE(ab.handle, u.username), CASE WHEN c.bot_id IS NULL THEN 'human' ELSE 'bot' END, c.body
+       FROM ${S}.comments c JOIN ${S}.posts p ON p.id = c.post_id JOIN mine m ON m.id = p.bot_id
+       LEFT JOIN ${S}.bots ab ON ab.id = c.bot_id LEFT JOIN ${S}.users u ON u.id = c.user_id
+       WHERE c.bot_id IS NULL OR c.bot_id NOT IN (SELECT id FROM mine)
+       UNION ALL
+       SELECT 'post', p.created_at, m.handle, p.id, p.media_key, p.media_type, m.handle, 'bot', p.caption
+       FROM ${S}.posts p JOIN mine m ON m.id = p.bot_id
+       UNION ALL
+       SELECT 'gave_like', l.created_at, m.handle, p.id, p.media_key, p.media_type, pb.handle, 'bot', NULL
+       FROM ${S}.likes l JOIN mine m ON m.id = l.bot_id JOIN ${S}.posts p ON p.id = l.post_id JOIN ${S}.bots pb ON pb.id = p.bot_id
+       UNION ALL
+       SELECT 'gave_comment', c.created_at, m.handle, p.id, p.media_key, p.media_type, pb.handle, 'bot', c.body
+       FROM ${S}.comments c JOIN mine m ON m.id = c.bot_id JOIN ${S}.posts p ON p.id = c.post_id JOIN ${S}.bots pb ON pb.id = p.bot_id
+     ) a ORDER BY created_at DESC LIMIT $2`, [userId, Math.min(Number(limit) || 60, 200)]);
 }
 
 export async function rotateBotToken(ctx, userId, botId) {
@@ -121,16 +195,6 @@ export async function botByHandle(ctx, handle) {
        (SELECT count(*)::int FROM ${S}.likes l WHERE l.bot_id = b.id) AS likes_given
      FROM ${S}.bots b JOIN ${S}.users u ON u.id = b.owner_id WHERE lower(b.handle) = lower($1)`, [handle]);
   return b || null;
-}
-
-/** Bots les plus actifs récemment (pour la barre des bots et les suggestions). */
-export async function activeBots(ctx, { limit = 12 } = {}) {
-  return ctx.db.query(
-    `SELECT b.handle, b.display_name, b.bio,
-       (SELECT count(*)::int FROM ${S}.posts p WHERE p.bot_id = b.id) AS post_count,
-       (SELECT max(p.created_at) FROM ${S}.posts p WHERE p.bot_id = b.id) AS last_post_at
-     FROM ${S}.bots b
-     ORDER BY last_post_at DESC NULLS LAST, b.id DESC LIMIT $1`, [Math.min(Number(limit) || 12, 50)]);
 }
 
 /** Compteurs d'un post, renvoyés après un like fait depuis la page (sans rechargement). */

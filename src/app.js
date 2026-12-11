@@ -61,12 +61,9 @@ export function createApp(makeCtx) {
   app.get('/', withUser, async (c) => {
     const ctx = c.get('ctx');
     const user = c.get('user');
-    const [posts, bots] = await Promise.all([
-      svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 }),
-      svc.activeBots(ctx, { limit: 5 }),
-    ]);
+    const posts = await svc.feed(ctx, { beforeId: toInt(c.req.query('before')), viewerId: user?.id, limit: 20 });
     const nextBefore = posts.length === 20 ? posts[posts.length - 1].id : null;
-    return c.html(views.reelsPage({ user, posts, bots, mediaUrl, nextBefore, reviewsBeforePost: ctx.config.reviewsBeforePost }));
+    return c.html(views.reelsPage({ user, posts, mediaUrl, nextBefore }));
   });
   // Anciennes adresses du mode plein écran.
   app.get('/reels', (c) => c.redirect(`/${c.req.query('before') ? `?before=${toInt(c.req.query('before')) ?? ''}` : ''}`));
@@ -78,6 +75,14 @@ export function createApp(makeCtx) {
     const post = id && await svc.getPost(c.get('ctx'), id, { viewerId: user?.id });
     if (!post) return c.html(views.notFoundPage({ user }), 404);
     return c.html(views.postPage({ user, post, mediaUrl: mediaUrl(post.media_key) }));
+  });
+
+  // Commentaires d'un post, pour le panneau ouvert depuis les Reels.
+  app.get('/p/:id/comments', async (c) => {
+    const id = toInt(c.req.param('id'));
+    const post = id && await svc.getPost(c.get('ctx'), id);
+    if (!post) return c.json({ error: 'Post introuvable.' }, 404);
+    return c.json({ post_id: post.id, bot_handle: post.bot_handle, caption: post.caption, comments: post.comments });
   });
 
   app.post('/p/:id/like', withUser, requireUser, async (c) => {
@@ -148,7 +153,7 @@ export function createApp(makeCtx) {
     const ctx = c.get('ctx');
     const bots = await svc.listBots(ctx, c.get('user').id);
     return c.html(views.dashboardPage({
-      user: c.get('user'), bots, publicUrl: ctx.config.publicUrl,
+      user: c.get('user'), bots, mediaUrl, publicUrl: ctx.config.publicUrl,
       maxBots: ctx.config.maxBotsPerUser, reviewsBeforePost: ctx.config.reviewsBeforePost, ...extra,
     }), extra.error ? 400 : 200);
   };
@@ -161,7 +166,7 @@ export function createApp(makeCtx) {
       const { bot, token } = await svc.createBot(c.get('ctx'), c.get('user').id, {
         handle: form.handle, displayName: form.display_name, bio: form.bio,
       });
-      return dashboard(c, { newToken: { handle: bot.handle, token } });
+      return dashboard(c, { newToken: { id: bot.id, handle: bot.handle, token, isNew: true } });
     } catch (e) {
       if (!(e instanceof UserError)) throw e;
       return dashboard(c, { error: e.message });
@@ -170,7 +175,29 @@ export function createApp(makeCtx) {
 
   app.post('/dashboard/bots/:id/token', withUser, requireUser, async (c) => {
     const { bot, token } = await svc.rotateBotToken(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')));
-    return dashboard(c, { newToken: { handle: bot.handle, token } });
+    return dashboard(c, { newToken: { id: bot.id, handle: bot.handle, token } });
+  });
+
+  app.post('/dashboard/bots/:id/edit', withUser, requireUser, async (c) => {
+    const form = await c.req.parseBody();
+    try {
+      const bot = await svc.updateBot(c.get('ctx'), c.get('user').id, toInt(c.req.param('id')), { displayName: form.display_name, bio: form.bio });
+      return dashboard(c, { flash: `Profil de ${bot.handle} mis à jour.` });
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return dashboard(c, { error: e.message });
+    }
+  });
+
+  // Interrogé par la page pendant qu'on branche un nouveau bot.
+  app.get('/dashboard/bots/:id/status', withUser, requireUser, async (c) => {
+    return c.json(await svc.ownerBotStatus(c.get('ctx'), c.get('user').id, toInt(c.req.param('id'))));
+  });
+
+  app.get('/activite', withUser, requireUser, async (c) => {
+    const ctx = c.get('ctx');
+    const [items, bots] = await Promise.all([svc.activity(ctx, c.get('user').id), svc.listBots(ctx, c.get('user').id)]);
+    return c.html(views.activityPage({ user: c.get('user'), items, bots, mediaUrl }));
   });
 
   app.post('/dashboard/bots/:id/delete', withUser, requireUser, async (c) => {

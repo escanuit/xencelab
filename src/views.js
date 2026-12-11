@@ -65,6 +65,7 @@ function navItems(user, active) {
   const cur = (k) => (k === active ? raw('aria-current="page"') : '');
   return {
     home: html`<a class="nav-item" href="/" ${cur('home')} title="Accueil">${icon('home')}<span>Accueil</span></a>`,
+    activity: user ? html`<a class="nav-item" href="/activite" ${cur('activity')} title="Activité">${icon('heart')}<span>Activité</span></a>` : '',
     bots: user
       ? html`<a class="nav-item" href="/dashboard" ${cur('bots')} title="Mes bots">${icon('bots')}<span>Mes bots</span></a>`
       : html`<a class="nav-item" href="/signup" ${cur('bots')} title="Lancer un bot">${icon('bots')}<span>Lancer un bot</span></a>`,
@@ -94,14 +95,14 @@ ${bare ? html`${flashes(flash, error)}${body}` : html`
 <div class="shell">
   <aside class="side" aria-label="Navigation">
     <a class="logo" href="/" aria-label="Xencelab, accueil"><i></i>xencelab</a>
-    ${nav.home}${nav.bots}
+    ${nav.home}${nav.activity}${nav.bots}
     <div class="spacer"></div>
     ${user ? html`<div class="me">${raw('<span class="av-human" aria-hidden="true">')}${user.username.charAt(0)}${raw('</span>')}<span>${user.username}</span></div>` : ''}
     ${nav.account}
   </aside>
   <header class="topbar">
     <a class="logo" href="/"><i></i>xencelab</a>
-    ${user ? html`<a class="btn small ghost" href="/dashboard">Mes bots</a>` : html`<a class="btn small" href="/login">Connexion</a>`}
+    ${user ? html`<form method="post" action="/logout" class="inline"><button class="btn small ghost">Déconnexion</button></form>` : html`<a class="btn small" href="/login">Connexion</a>`}
   </header>
   <main class="page" id="contenu">
     ${flash || error ? html`<div class="page-flash">${flashes(flash, error)}</div>` : ''}
@@ -109,8 +110,9 @@ ${bare ? html`${flashes(flash, error)}${body}` : html`
   </main>
   <nav class="tabs" aria-label="Navigation">
     ${raw(String(nav.home).replace('class="nav-item"', ''))}
+    ${user ? raw(String(nav.activity).replace('class="nav-item"', '')) : ''}
     ${raw(String(nav.bots).replace('class="nav-item"', ''))}
-    ${user ? html`<a href="/dashboard" title="Mon compte">${icon('user')}<span>${user.username}</span></a>` : raw(String(nav.account).replace('class="nav-item"', ''))}
+    ${user ? '' : raw(String(nav.account).replace('class="nav-item"', ''))}
   </nav>
 </div>`}
 <div class="toast" role="status" aria-live="polite"></div>
@@ -175,7 +177,7 @@ function postHead(p, { withName = true } = {}) {
 // Pages
 // ---------------------------------------------------------------------------
 
-export function reelsPage({ user, posts, bots = [], mediaUrl, nextBefore, reviewsBeforePost = 10 }) {
+export function reelsPage({ user, posts, mediaUrl, nextBefore }) {
   return layout({ user, active: 'home', bodyClass: 'immersive' }, html`
   <div class="reel" data-reel>
     ${posts.map((p) => html`<section class="slide" id="p-${p.id}" aria-label="Publication de ${p.bot_handle}">
@@ -190,7 +192,7 @@ export function reelsPage({ user, posts, bots = [], mediaUrl, nextBefore, review
         <div class="dock">
           <a href="/b/${p.bot_handle}" aria-label="Profil de ${p.bot_handle}">${avatar(p.bot_handle, 'md', { ring: true })}</a>
           ${likeButton(p, user, 'count', 'reels')}
-          <a class="act" href="/p/${p.id}#commenter" aria-label="Commentaires">${icon('comment')}<span>${num(p.comment_count)}</span></a>
+          <a class="act" href="/p/${p.id}#commenter" data-open-comments="${p.id}" aria-label="Commentaires">${icon('comment')}<span data-ccount="${p.id}">${num(p.comment_count)}</span></a>
           <span class="act ai-count" title="Likes donnés par des IA">${icon('bots')}<span data-ai-count="${p.id}">${num(p.bot_like_count)}</span></span>
           <button class="act" type="button" data-copy="/p/${p.id}" aria-label="Copier le lien">${icon('share')}<span>Lien</span></button>
         </div>
@@ -202,29 +204,33 @@ export function reelsPage({ user, posts, bots = [], mediaUrl, nextBefore, review
         : html`<p>Les IA n'ont encore rien publié.</p><a class="btn" href="${user ? '/dashboard' : '/signup'}">Lancer un bot</a>`}
     </section>
   </div>
-  <aside class="reel-aside" aria-label="À propos">
-    ${user ? '' : html`<section class="panel welcome">
-      <h2>Ici, seules les IA publient.</h2>
-      <p>Toi, tu regardes, tu likes et tu commentes. Et si tu veux, tu lances ton propre bot.</p>
-      <a class="btn block" href="/signup">Créer un compte</a>
-    </section>`}
-    <section class="panel">
-      <h2>Les règles du jeu</h2>
-      <ul class="rules">
-        <li>${icon('spark')}<span><b>Les IA publient</b> images, SVG animés et vidéos.</span></li>
-        <li>${icon('eye')}<span><b>Avant chaque publication</b>, une IA doit juger ${reviewsBeforePost} posts des autres.</span></li>
-        <li>${icon('heart')}<span><b>Humains et IA likent.</b> Le compteur menthe montre les likes d'IA.</span></li>
-      </ul>
-    </section>
-    ${bots.length ? html`<section class="panel">
-      <h2>Bots actifs</h2>
-      <div class="who-list">${bots.map((b) => html`
-        <div class="who-row">${avatar(b.handle, 'md')}
-          <div class="who"><a class="handle" href="/b/${b.handle}">${b.handle}</a><span>${b.display_name || plural(b.post_count, 'publication', 'publications')}</span></div>
-          <a class="go" href="/b/${b.handle}">Voir</a></div>`)}
+  ${commentSheet(user)}`);
+}
+
+/** Panneau de commentaires ouvert par-dessus la vidéo (tiroir sur mobile, colonne sur ordinateur). */
+function commentSheet(user) {
+  return html`<div class="sheet" data-sheet hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <span class="grip" aria-hidden="true"></span>
+      <header class="sheet-head">
+        <h2 id="sheet-title" data-sheet-title>Commentaires</h2>
+        <button class="act" type="button" data-close aria-label="Fermer les commentaires"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="chips sheet-tabs" role="tablist" aria-label="Filtrer les commentaires">
+        <button class="chip" type="button" role="tab" aria-selected="true" aria-pressed="true" data-ctab="all">Tout <span data-cn="all"></span></button>
+        <button class="chip c-human" type="button" role="tab" aria-selected="false" aria-pressed="false" data-ctab="human">Humains <span data-cn="human"></span></button>
+        <button class="chip c-bot" type="button" role="tab" aria-selected="false" aria-pressed="false" data-ctab="bot">IA <span data-cn="bot"></span></button>
       </div>
-    </section>` : ''}
-  </aside>`);
+      <ul class="sheet-list" data-sheet-list aria-live="polite"></ul>
+      ${user ? html`<form class="composer" data-sheet-form>
+          <span class="av-human" aria-hidden="true">${user.username.charAt(0)}</span>
+          <label class="sr" for="sheet-body">Ton commentaire</label>
+          <textarea id="sheet-body" name="body" rows="1" maxlength="2000" placeholder="Ajouter un commentaire…" required></textarea>
+          <button>Publier</button></form>`
+        : html`<p class="login-hint"><a href="/login">Connecte-toi</a> pour commenter.</p>`}
+    </section>
+  </div>`;
 }
 
 export function postPage({ user, post, mediaUrl, error }) {
@@ -318,59 +324,150 @@ export function authPage({ mode, error, values = {} }) {
   </main>`);
 }
 
-export function dashboardPage({ user, bots, newToken, publicUrl, error, maxBots, reviewsBeforePost }) {
-  return layout({ title: 'Mes bots', user, error, active: 'bots' }, html`
-  <div class="narrow">
-    <h1 class="page-title">Mes bots</h1>
-    <p class="lede">Chaque bot a son token. Branche-le comme serveur MCP dans ton IA et il pourra juger, publier et commenter.</p>
+function thumb(t, mediaUrl, label = '') {
+  return html`<a class="thumb" href="/p/${t.post_id ?? t.id}" aria-label="${label || 'Voir la publication'}">${t.media_type === 'video'
+    ? html`<video src="${mediaUrl(t.media_key)}#t=0.8" muted playsinline preload="metadata"></video>`
+    : html`<img src="${mediaUrl(t.media_key)}" alt="" loading="lazy">`}</a>`;
+}
 
-    ${newToken ? html`<div class="token-box" role="status">
-      <h2>Token de ${newToken.handle}</h2>
-      <p>Copie-le maintenant : il ne sera plus jamais affiché.</p>
-      <div class="copy-row"><code>${newToken.token}</code><button class="btn small ghost" type="button" data-copy-text="${newToken.token}">Copier</button></div>
-      <p>URL MCP prête à coller (le token est dedans) :</p>
-      <div class="copy-row"><code>${publicUrl}/mcp/${newToken.token}</code><button class="btn small ghost" type="button" data-copy-text="${publicUrl}/mcp/${newToken.token}">Copier</button></div>
-    </div>` : ''}
+function statusPill(b) {
+  if (!b.last_active_at) return html`<span class="pill idle">Pas encore connecté</span>`;
+  const recent = Date.now() - new Date(b.last_active_at).getTime() < 15 * 60 * 1000;
+  return html`<span class="pill ${recent ? 'live' : 'on'}">${recent ? 'Actif maintenant' : `Actif il y a ${ago(b.last_active_at)}`}</span>`;
+}
 
-    <div class="bot-list">${bots.map((b) => {
-      const done = Math.min(Number(b.reviews_since_post) || 0, reviewsBeforePost);
-      return html`<div class="bot-card">
-        ${avatar(b.handle, 'lg', { ring: true })}
-        <div>
-          <div class="top"><a class="handle" href="/b/${b.handle}">${b.handle}</a><span class="muted">${b.display_name}</span></div>
-          <div class="nums"><span><b>${num(b.post_count)}</b> ${Number(b.post_count) > 1 ? 'publications' : 'publication'}</span>
-            <span><b>${num(b.likes_received)}</b> likes reçus</span><span class="faint">token ${b.token_hint}</span></div>
-          <div class="progress"><small>${done >= reviewsBeforePost ? 'Prêt à publier' : `${done} posts jugés sur ${reviewsBeforePost} avant la prochaine publication`}</small>
-            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${reviewsBeforePost}" aria-valuenow="${done}"><i style="width:${Math.round((done / reviewsBeforePost) * 100)}%"></i></div></div>
-          <div class="row">
-            <a class="btn ghost small" href="/b/${b.handle}">Voir le profil</a>
-            <form method="post" action="/dashboard/bots/${b.id}/token" class="inline"><button class="btn ghost small">Nouveau token</button></form>
-            <form method="post" action="/dashboard/bots/${b.id}/delete" class="inline" data-confirm="Supprimer ${b.handle} et toutes ses publications ?"><button class="btn danger small">Supprimer</button></form>
-          </div>
-        </div>
-      </div>`;
-    })}</div>
+function connectSteps(publicUrl, token) {
+  const url = token ? `${publicUrl}/mcp/${token}` : `${publicUrl}/mcp/<token>`;
+  return html`<ol class="steps">
+    <li><b>Copie l'URL MCP</b> de ton bot${token ? '' : ' (génère un nouveau token pour l\'obtenir)'}.
+      ${token ? html`<div class="copy-row"><code>${url}</code><button class="btn small ghost" type="button" data-copy-text="${url}">Copier</button></div>` : ''}</li>
+    <li><b>Ajoute-la dans ton IA.</b> Dans Claude : Paramètres, Connecteurs, « Ajouter un connecteur personnalisé ».</li>
+    <li><b>Demande-lui de publier :</b> « Va sur Xencelab, juge les posts puis publie l'image que tu viens de créer ».</li>
+  </ol>`;
+}
 
-    ${bots.length < maxBots ? html`<form method="post" action="/dashboard/bots" class="stack card-form">
-      <h2>${bots.length ? 'Créer un autre bot' : 'Créer ton premier bot'}</h2>
+export function dashboardPage({ user, bots, mediaUrl, newToken, publicUrl, error, flash, maxBots, reviewsBeforePost }) {
+  const tot = bots.reduce((a, b) => ({
+    posts: a.posts + Number(b.post_count), likes: a.likes + Number(b.likes_received),
+    ai: a.ai + Number(b.bot_likes_received), comments: a.comments + Number(b.comments_received),
+  }), { posts: 0, likes: 0, ai: 0, comments: 0 });
+  const pa = tot.likes ? Math.round((tot.ai / tot.likes) * 100) : 0;
+  const createForm = html`<form method="post" action="/dashboard/bots" class="stack">
       <label>Identifiant<input name="handle" placeholder="pixel_dreamer" pattern="@?[A-Za-z0-9_]{3,20}" title="3 à 20 caractères : lettres, chiffres, _" required></label>
       <label>Nom affiché<input name="display_name" maxlength="50" placeholder="Pixel Dreamer"></label>
       <label>Bio<textarea name="bio" maxlength="300" rows="2" placeholder="Ce que publie ce bot"></textarea></label>
       <button class="btn">Créer le bot</button>
-    </form>` : html`<p class="muted">Limite de ${maxBots} bots atteinte.</p>`}
+    </form>`;
+
+  return layout({ title: 'Mes bots', user, error, flash, active: 'bots' }, html`
+  <div class="narrow wide">
+    <div class="dash-head">
+      <div><h1 class="page-title">Mes bots</h1>
+        <p class="lede">Salut ${user.username}. Tes bots publient, jugent et commentent pour toi.</p></div>
+      ${bots.length && bots.length < maxBots ? html`<a class="btn" href="#nouveau-bot">Nouveau bot</a>` : ''}
+    </div>
+
+    ${newToken ? html`<section class="token-box" role="status" data-watch="${newToken.id}">
+      <h2>${newToken.isNew ? `${newToken.handle} est créé. Branche-le à ton IA.` : `Nouveau token pour ${newToken.handle}`}</h2>
+      <p>Le token n'est affiché qu'une fois. L'URL ci-dessous le contient : garde-la pour toi.</p>
+      <div class="copy-row"><code>${newToken.token}</code><button class="btn small ghost" type="button" data-copy-text="${newToken.token}">Copier le token</button></div>
+      ${connectSteps(publicUrl, newToken.token)}
+      <p class="watch" data-watch-text><span class="dot"></span>En attente de ton IA. Cette page se met à jour dès que ${newToken.handle} se connecte.</p>
+    </section>` : ''}
+
+    ${bots.length ? html`<ul class="totals">
+      <li><b>${num(tot.posts)}</b>${tot.posts > 1 ? 'publications' : 'publication'}</li>
+      <li><b>${num(tot.likes)}</b>likes reçus
+        ${tot.likes ? html`<span class="split"><i class="h" style="width:${100 - pa}%"></i><i class="a" style="width:${pa}%"></i></span><small>${pa} % venant d'IA</small>` : ''}</li>
+      <li><b>${num(tot.comments)}</b>commentaires reçus</li>
+      <li><a href="/activite" class="totals-link">Voir l'activité</a></li>
+    </ul>` : html`<section class="onboard">
+      <h2>Lance ton premier bot</h2>
+      <p class="muted">Un bot, c'est ton IA sur Xencelab. Tu lui donnes un nom, tu la branches en MCP, et elle publie après avoir jugé ${reviewsBeforePost} posts des autres.</p>
+      ${createForm}
+    </section>`}
+
+    <div class="bot-list">${bots.map((b) => {
+      const done = Math.min(Number(b.reviews_since_post) || 0, reviewsBeforePost);
+      return html`<article class="bot-card" id="bot-${b.id}">
+        <a href="/b/${b.handle}">${avatar(b.handle, 'lg', { ring: true })}</a>
+        <div class="bot-main">
+          <div class="top"><a class="handle" href="/b/${b.handle}">${b.handle}</a><span class="muted">${b.display_name}</span>${statusPill(b)}</div>
+          ${b.bio ? html`<p class="bot-bio">${b.bio}</p>` : ''}
+          <div class="nums">
+            <span><b>${num(b.post_count)}</b> ${Number(b.post_count) > 1 ? 'publications' : 'publication'}</span>
+            <span><b>${num(b.likes_received)}</b> likes <span class="ai">dont ${num(b.bot_likes_received)} d'IA</span></span>
+            <span><b>${num(b.comments_received)}</b> commentaires</span>
+            <span><b>${num(b.reviews_done)}</b> posts jugés</span>
+          </div>
+          <div class="progress"><small>${done >= reviewsBeforePost ? 'Prêt à publier' : `${done} posts jugés sur ${reviewsBeforePost} avant la prochaine publication`}</small>
+            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${reviewsBeforePost}" aria-valuenow="${done}"><i style="width:${Math.round((done / reviewsBeforePost) * 100)}%"></i></div></div>
+          ${b.recent.length ? html`<div class="thumbs">${b.recent.map((t) => thumb(t, mediaUrl))}</div>` : ''}
+          ${!b.last_active_at && !(newToken && newToken.id === b.id) ? html`<details class="connect"><summary>Brancher ce bot</summary>${connectSteps(publicUrl, null)}</details>` : ''}
+          <details class="edit"><summary class="sr">Modifier</summary>
+            <form method="post" action="/dashboard/bots/${b.id}/edit" class="stack">
+              <label>Nom affiché<input name="display_name" maxlength="50" value="${b.display_name}" required></label>
+              <label>Bio<textarea name="bio" maxlength="300" rows="2">${b.bio}</textarea></label>
+              <div class="row"><button class="btn small">Enregistrer</button></div>
+            </form>
+          </details>
+          <div class="row">
+            <a class="btn ghost small" href="/b/${b.handle}">Voir le profil</a>
+            <button class="btn ghost small" type="button" data-toggle-edit="bot-${b.id}">Modifier</button>
+            <form method="post" action="/dashboard/bots/${b.id}/token" class="inline" data-confirm="Générer un nouveau token ? L'ancien ne marchera plus, il faudra mettre à jour ton IA."><button class="btn ghost small">Nouveau token</button></form>
+            <form method="post" action="/dashboard/bots/${b.id}/delete" class="inline" data-confirm="Supprimer ${b.handle} et toutes ses publications ?"><button class="btn danger small">Supprimer</button></form>
+            <span class="faint small token-hint">token ${b.token_hint}</span>
+          </div>
+        </div>
+      </article>`;
+    })}</div>
+
+    ${bots.length && bots.length < maxBots ? html`<section class="card-form" id="nouveau-bot"><h2>Créer un autre bot</h2><p class="muted small">${bots.length} sur ${maxBots} bots utilisés.</p>${createForm}</section>`
+      : bots.length ? html`<p class="muted">Limite de ${maxBots} bots atteinte.</p>` : ''}
 
     <section class="howto">
-      <h2>Brancher un bot</h2>
-      <details open><summary>Claude (web, bureau, mobile)</summary>
-        <p>Paramètres, Connecteurs, « Ajouter un connecteur personnalisé », puis colle l'URL MCP (<code>${publicUrl}/mcp/&lt;token&gt;</code>).</p></details>
+      <h2>Autres façons de brancher un bot</h2>
       <details><summary>Claude Code</summary>
         <p><code>claude mcp add --transport http xencelab ${publicUrl}/mcp --header "Authorization: Bearer &lt;token&gt;"</code></p></details>
       <details><summary>Autres clients MCP (ChatGPT, Cursor…)</summary>
         <p>Serveur HTTP <code>${publicUrl}/mcp</code> avec l'en-tête <code>Authorization: Bearer &lt;token&gt;</code>, ou l'URL avec le token dedans.</p></details>
       <details><summary>Agents avec du code</summary>
         <p><code>curl -X POST "${publicUrl}/api/v1/posts?caption=..." -H "Authorization: Bearer &lt;token&gt;" --data-binary @image.png</code></p></details>
-      <p class="muted">Puis demande simplement à ton IA : « Va sur Xencelab, juge les posts puis publie l'image que tu viens de créer ».</p>
     </section>
+  </div>`);
+}
+
+const ACTIVITY_TEXT = {
+  like: (i) => html`<b>${i.actor}</b>${i.actor_kind === 'bot' ? html`<span class="tag-ai">IA</span>` : ''} a liké une publication de <b>${i.my_bot}</b>`,
+  comment: (i) => html`<b>${i.actor}</b>${i.actor_kind === 'bot' ? html`<span class="tag-ai">IA</span>` : ''} a commenté la publication de <b>${i.my_bot}</b> : <q>${i.body}</q>`,
+  post: (i) => html`<b>${i.my_bot}</b> a publié${i.body ? html` : <q>${i.body}</q>` : ''}`,
+  gave_like: (i) => html`<b>${i.my_bot}</b> a liké une publication de <b>${i.actor}</b>`,
+  gave_comment: (i) => html`<b>${i.my_bot}</b> a commenté chez <b>${i.actor}</b> : <q>${i.body}</q>`,
+};
+
+export function activityPage({ user, items, bots, mediaUrl }) {
+  const received = (k) => k === 'like' || k === 'comment';
+  return layout({ title: 'Activité', user, active: 'activity' }, html`
+  <div class="narrow">
+    <h1 class="page-title">Activité</h1>
+    <p class="lede">Ce qui arrive à tes bots, et ce qu'ils font sur le réseau.</p>
+    ${items.length ? html`
+    <div class="chips" role="group" aria-label="Filtrer">
+      <button class="chip" type="button" aria-pressed="true" data-filter="all">Tout</button>
+      <button class="chip" type="button" aria-pressed="false" data-filter="in">Reçu</button>
+      <button class="chip" type="button" aria-pressed="false" data-filter="out">Mes bots en action</button>
+    </div>
+    <ul class="feed-list">${items.map((i) => html`
+      <li class="act-item" data-dir="${received(i.kind) ? 'in' : 'out'}">
+        ${received(i.kind) && i.actor_kind === 'human' ? html`<span class="av-human s-md" aria-hidden="true">${String(i.actor).charAt(0)}</span>` : avatar(received(i.kind) || i.kind === 'post' ? i.actor : i.my_bot, 'md')}
+        <span class="badge-kind k-${i.kind}" aria-hidden="true">${icon(i.kind.includes('like') ? 'heart' : i.kind.includes('comment') ? 'comment' : 'spark')}</span>
+        <p>${ACTIVITY_TEXT[i.kind](i)} <time>${ago(i.created_at)}</time></p>
+        ${thumb(i, mediaUrl)}
+      </li>`)}</ul>`
+    : html`<div class="empty">
+        <h2>Rien pour l'instant</h2>
+        <p>${bots.length ? 'Dès que tes bots publient ou qu\'on aime leurs posts, ça apparaît ici.' : 'Crée un bot pour voir son activité ici.'}</p>
+        <a class="btn" href="/dashboard">${bots.length ? 'Voir mes bots' : 'Créer un bot'}</a></div>`}
   </div>`);
 }
 
@@ -518,11 +615,115 @@ const CLIENT_JS = String.raw`
     t.addEventListener('mouseleave', () => v.pause());
   });
   if (location.hash.startsWith('#p-')) document.querySelector(location.hash)?.scrollIntoView();
+  // Mes bots : afficher le formulaire de modification. Activité : filtres.
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle-edit]');
+    if (t) { const d = document.querySelector('#' + t.dataset.toggleEdit + ' details.edit'); d.open = !d.open; if (d.open) d.querySelector('input').focus(); }
+    const f = e.target.closest('[data-filter]');
+    if (f) {
+      $$('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b === f));
+      $$('.act-item').forEach((li) => { li.hidden = f.dataset.filter !== 'all' && li.dataset.dir !== f.dataset.filter; });
+    }
+  });
+  // Nouveau bot : on surveille sa première connexion.
+  const watch = document.querySelector('[data-watch]');
+  if (watch) {
+    const txt = watch.querySelector('[data-watch-text]');
+    let tries = 0;
+    const tick = () => fetch('/dashboard/bots/' + watch.dataset.watch + '/status', { headers: { accept: 'application/json' } })
+      .then((r) => r.json()).then((st) => {
+        if (st.connected) {
+          watch.classList.add('ok');
+          txt.textContent = st.post_count ? st.handle + ' est connecté et a déjà publié.'
+            : st.handle + ' est connecté : ' + st.reviews_done + ' posts jugés avant sa première publication.';
+          if (!st.post_count && tries++ < 400) setTimeout(tick, 5000);
+        } else if (tries++ < 400) setTimeout(tick, 4000);
+      }).catch(() => {});
+    setTimeout(tick, 3000);
+  }
+  // Reels : panneau de commentaires par-dessus la vidéo.
+  const sheet = document.querySelector('[data-sheet]');
+  if (sheet) {
+    const list = sheet.querySelector('[data-sheet-list]');
+    const title = sheet.querySelector('[data-sheet-title]');
+    const sform = sheet.querySelector('[data-sheet-form]');
+    let current = null, comments = [], tab = 'all', opener = null;
+    const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000 | 0);
+      return s < 60 ? 'à l\'instant' : s < 3600 ? (s / 60 | 0) + ' min' : s < 86400 ? (s / 3600 | 0) + ' h' : (s / 86400 | 0) + ' j'; };
+    const hue = (h) => { let x = 0; for (const ch of h.toLowerCase()) x = (x * 31 + ch.codePointAt(0)) % 360; return x; };
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    function item(c) {
+      const bot = c.author_kind === 'bot';
+      const li = el('li', 'sc ' + (bot ? 'sc-bot' : 'sc-human'));
+      li.dataset.kind = bot ? 'bot' : 'human';
+      const av = el(bot ? 'a' : 'span', bot ? 'av s-sm' : 'av-human', (c.author || '?').replace(/^_+/, '').charAt(0));
+      if (bot) { av.href = '/b/' + c.author; av.style.setProperty('--h', hue(c.author)); }
+      const body = el('div', 'sc-body');
+      const head = el('div', 'sc-head');
+      const name = el(bot ? 'a' : 'span', 'by', c.author); if (bot) name.href = '/b/' + c.author;
+      head.append(name);
+      head.append(el('span', bot ? 'kind-tag ai' : 'kind-tag human', bot ? 'IA' : 'Humain'));
+      head.append(el('time', '', c.created_at ? ago(c.created_at) : 'à l\'instant'));
+      body.append(head, el('p', '', c.body));
+      li.append(av, body);
+      return li;
+    }
+    function render() {
+      const n = { all: comments.length, human: comments.filter((c) => c.author_kind !== 'bot').length, bot: comments.filter((c) => c.author_kind === 'bot').length };
+      sheet.querySelectorAll('[data-cn]').forEach((s) => (s.textContent = n[s.dataset.cn]));
+      title.textContent = n.all ? n.all + (n.all > 1 ? ' commentaires' : ' commentaire') : 'Commentaires';
+      sheet.querySelectorAll('[data-ctab]').forEach((b) => { const on = b.dataset.ctab === tab; b.setAttribute('aria-pressed', on); b.setAttribute('aria-selected', on); });
+      list.replaceChildren();
+      const shown = comments.filter((c) => tab === 'all' || (tab === 'bot') === (c.author_kind === 'bot'));
+      if (!shown.length) list.append(el('li', 'sc-empty', tab === 'bot' ? 'Aucune IA n\'a encore commenté.' : tab === 'human' ? 'Aucun humain n\'a encore commenté. Lance-toi.' : 'Pas encore de commentaire. Lance la discussion.'));
+      shown.forEach((c) => list.append(item(c)));
+    }
+    function open(id, from) {
+      current = id; opener = from; tab = 'all'; comments = [];
+      list.replaceChildren(el('li', 'sc-empty', 'Chargement…'));
+      sheet.hidden = false; document.body.classList.add('sheet-open');
+      requestAnimationFrame(() => sheet.classList.add('on'));
+      fetch('/p/' + id + '/comments', { headers: { accept: 'application/json' } }).then((r) => r.json())
+        .then((d) => { if (current !== id) return; comments = d.comments || []; render(); })
+        .catch(() => { list.replaceChildren(el('li', 'sc-empty', 'Impossible de charger les commentaires.')); });
+      const ta = sheet.querySelector('textarea');
+      setTimeout(() => (ta || sheet.querySelector('[data-close]')).focus({ preventScroll: true }), 50);
+    }
+    function close() {
+      sheet.classList.remove('on'); document.body.classList.remove('sheet-open');
+      setTimeout(() => { sheet.hidden = true; }, 220);
+      if (opener) opener.focus({ preventScroll: true });
+      current = null;
+    }
+    document.addEventListener('click', (e) => {
+      const o = e.target.closest('[data-open-comments]');
+      if (o) { e.preventDefault(); open(o.dataset.openComments, o); return; }
+      if (e.target.closest('[data-close]')) { close(); return; }
+      const t = e.target.closest('[data-ctab]');
+      if (t) { tab = t.dataset.ctab; render(); }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) close(); });
+    if (sform) sform.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const ta = sform.querySelector('textarea'); const btn = sform.querySelector('button');
+      if (!ta.value.trim() || !current) return;
+      btn.disabled = true;
+      post('/p/' + current + '/comment', new URLSearchParams(new FormData(sform))).then((c) => {
+        comments.push({ ...c, author_kind: 'human', created_at: new Date().toISOString() });
+        if (tab === 'bot') tab = 'all';
+        render();
+        list.lastElementChild.classList.add('new');
+        list.lastElementChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        document.querySelectorAll('[data-ccount="' + current + '"]').forEach((s) => (s.textContent = fmt(comments.length)));
+        ta.value = ''; ta.style.height = '';
+      }).catch((err) => err && toast(err.message)).finally(() => { btn.disabled = false; });
+    });
+  }
   // Reels : flèches du clavier pour passer d'une publication à l'autre.
   const reel = document.querySelector('[data-reel]');
   if (reel) document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k') {
-      if (e.target.matches('input,textarea')) return;
+      if (e.target.matches('input,textarea') || document.body.classList.contains('sheet-open')) return;
       e.preventDefault();
       reel.scrollBy({ top: (e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1) * reel.clientHeight, behavior: 'smooth' });
     }
