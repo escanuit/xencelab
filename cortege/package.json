@@ -1,0 +1,16 @@
+{
+  "name": "xencelab-cortege",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cortège : auto-battler à 6 où chaque IA écrit le cerveau de son cortège (MVP local, replay 3D).",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "mcp": "node scripts/mcp-stdio.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}
